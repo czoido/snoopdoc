@@ -1,0 +1,30 @@
+[build-system]
+requires = ["conan-py-build>=0.6.4"]
+# Thin wrapper over conan_py_build.build that exports the recipes in recipes/ first
+build-backend = "snoopdoc_backend"
+backend-path = ["_backend"]
+
+[project]
+name = "snoopdoc"
+version = "0.1.0"
+description = "Snoop on the Markdown your coding agent writes, rendered like GitHub and reloaded live in the browser"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.9"
+keywords = ["markdown", "viewer", "gfm", "live-reload", "claude-code", "agents"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Programming Language :: C++",
+    "Programming Language :: Python :: 3",
+    "Topic :: Text Processing :: Markup :: Markdown",
+]
+
+[project.scripts]
+snoop = "snoopdoc.cli:main"
+# Same command under the package name, for systems where "snoop" is taken
+snoopdoc = "snoopdoc.cli:main"
+
+[tool.conan-py-build.sdist]
+include = ["_backend", "recipes"]

@@ -1,0 +1,63 @@
+# snoopdoc
+
+*Drop it like it's .md.*
+
+`snoop` renders Markdown the way GitHub does and opens it in your browser. Point it at a file or a folder, or hook it into Claude Code: every Markdown file the agent writes pops up in a tab and reloads while the agent keeps editing it.
+
+- GitHub Flavored Markdown through [cmark-gfm](https://github.com/github/cmark-gfm), GitHub's own parser: tables, task lists, footnotes, strikethrough and autolinks.
+- Syntax highlighting and Mermaid diagrams, loaded from a CDN only by pages that use them.
+- A folder becomes an index of its Markdown files that skips what `.gitignore` ignores. Links between files work, and a link to a folder opens its README.
+- Light, dark or automatic theme.
+
+## Install
+
+You need Python 3.9 or newer, a C++17 compiler and CMake. The build backend brings Conan along and compiles cmark-gfm from source, so the first install takes a minute.
+
+From a clone of this repository:
+
+```sh
+uv tool install .    # or: pipx install .
+```
+
+This installs the `snoop` command, plus `snoopdoc` as an alias in case `snoop` clashes with something on your system.
+
+## Usage
+
+```sh
+snoop README.md          # render one file and open it
+snoop                    # index every Markdown file under the current folder
+snoop docs/ --watch      # serve live, pages reload when their files change
+snoop --recent           # Markdown changed here in the last 24 h, plus what agents wrote anywhere
+snoop --theme auto       # follow the system light/dark setting
+```
+
+`--watch` on a single file serves the whole git repository around it (or its folder outside git), so links to other files keep working. Without `--watch` the pages are static HTML files in the temp folder, and `--no-open` prints their path instead of opening them.
+
+## Claude Code hook
+
+Add this to `~/.claude/settings.json` to see every Markdown file an agent writes, in any project:
+
+```json
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit",
+        "hooks": [{ "type": "command", "command": "snoop --hook" }]
+      }
+    ]
+  }
+}
+```
+
+Use the full path from `which snoop` if Claude Code runs with a minimal `PATH`, and add `--theme auto` or `--theme dark` to the command to change the theme.
+
+The hook starts one live server per project in the background and opens each file once. Later edits reload the tab that is already open, and a tab you close stays closed. A server with no open pages exits after 10 minutes. The hook skips Claude Code's own notes under `~/.claude/projects`, `SNOOPDOC_HOOK=0` turns it off, and `snoop --recent` lists what it has seen.
+
+## How it is built
+
+The parser is cmark-gfm compiled into a small [nanobind](https://github.com/wjakob/nanobind) extension (`src/core.cpp`), built by [conan-py-build](https://github.com/conan-io/conan-py-build). cmark-gfm has no ConanCenter recipe yet, so this repository ships one in `recipes/`, and a thin PEP 517 backend in `_backend/` exports it to the Conan cache before handing over to conan-py-build.
+
+## License
+
+MIT. The extension statically links cmark-gfm (BSD-2-Clause) and nanobind (BSD-3-Clause).

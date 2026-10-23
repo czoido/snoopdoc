@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>$title</title>
+<base href="$base">
+<style>
+/* "light dark" follows the system setting, "light" or "dark" forces one */
+:root {
+  color-scheme: $color_scheme;
+  --fg: light-dark(#1f2328, #f0f6fc);
+  --fg-muted: light-dark(#59636e, #9198a1);
+  --bg: light-dark(#ffffff, #0d1117);
+  --bg-subtle: light-dark(#f6f8fa, #151b23);
+  --border: light-dark(#d1d9e0, #3d444d);
+  --border-muted: light-dark(#d1d9e0b3, #3d444db3);
+  --accent: light-dark(#0969da, #4493f8);
+  --code-bg: light-dark(#818b981f, #656c7633);
+  --hl-keyword: light-dark(#cf222e, #ff7b72);
+  --hl-constant: light-dark(#0550ae, #79c0ff);
+  --hl-entity: light-dark(#6639ba, #d2a8ff);
+  --hl-string: light-dark(#0a3069, #a5d6ff);
+  --hl-variable: light-dark(#953800, #ffa657);
+  --hl-tag: light-dark(#116329, #7ee787);
+  --hl-addition-bg: light-dark(#dafbe1, #033a16);
+  --hl-deletion-bg: light-dark(#ffebe9, #67060c);
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; color: var(--fg); background: var(--bg); }
+
+.markdown-body {
+  max-width: 1012px;
+  margin: 0 auto;
+  padding: 32px;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+  overflow-wrap: break-word;
+}
+.markdown-body > :first-child { margin-top: 0; }
+
+h1, h2, h3, h4, h5, h6 { margin: 24px 0 16px; font-weight: 600; line-height: 1.25; }
+h1 { font-size: 2em; padding-bottom: .3em; border-bottom: 1px solid var(--border-muted); }
+h2 { font-size: 1.5em; padding-bottom: .3em; border-bottom: 1px solid var(--border-muted); }
+h3 { font-size: 1.25em; }
+h4 { font-size: 1em; }
+h5 { font-size: .875em; }
+h6 { font-size: .85em; color: var(--fg-muted); }
+
+p, blockquote, ul, ol, dl, table, pre, details { margin: 0 0 16px; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+img { max-width: 100%; }
+hr { height: .25em; margin: 24px 0; padding: 0; border: 0; background: var(--border); }
+
+ul, ol { padding-left: 2em; }
+li + li { margin-top: .25em; }
+li > ul, li > ol { margin: .25em 0 0; }
+li:has(> input[type="checkbox"]) { list-style: none; }
+li > input[type="checkbox"] { margin: 0 .2em .25em -1.4em; vertical-align: middle; }
+
+blockquote { padding: 0 1em; color: var(--fg-muted); border-left: .25em solid var(--border); }
+blockquote > :last-child { margin-bottom: 0; }
+
+code {
+  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 85%;
+  padding: .2em .4em;
+  background: var(--code-bg);
+  border-radius: 6px;
+}
+pre { padding: 16px; overflow: auto; font-size: 85%; line-height: 1.45; background: var(--bg-subtle); border-radius: 6px; }
+pre code { padding: 0; font-size: 100%; background: transparent; }
+
+/* Syntax highlighting: GitHub colors on highlight.js classes */
+.hljs-doctag, .hljs-keyword, .hljs-template-tag, .hljs-template-variable, .hljs-type, .hljs-variable.language_ { color: var(--hl-keyword); }
+.hljs-title, .hljs-title.class_, .hljs-title.function_ { color: var(--hl-entity); }
+.hljs-attr, .hljs-attribute, .hljs-literal, .hljs-meta, .hljs-number, .hljs-operator, .hljs-section,
+.hljs-selector-attr, .hljs-selector-class, .hljs-selector-id, .hljs-variable { color: var(--hl-constant); }
+.hljs-string, .hljs-regexp, .hljs-meta .hljs-string { color: var(--hl-string); }
+.hljs-built_in, .hljs-symbol, .hljs-bullet { color: var(--hl-variable); }
+.hljs-comment, .hljs-code, .hljs-formula { color: var(--fg-muted); }
+.hljs-name, .hljs-quote, .hljs-selector-pseudo, .hljs-selector-tag { color: var(--hl-tag); }
+.hljs-section, .hljs-strong { font-weight: 600; }
+.hljs-emphasis { font-style: italic; }
+.hljs-addition { color: var(--hl-tag); background: var(--hl-addition-bg); }
+.hljs-deletion { color: var(--hl-keyword); background: var(--hl-deletion-bg); }
+.mermaid { margin: 0 0 16px; text-align: center; }
+
+/* Wide tables scroll sideways instead of being clipped */
+table { display: block; width: max-content; max-width: 100%; overflow: auto; border-collapse: collapse; }
+th, td { padding: 6px 13px; border: 1px solid var(--border); }
+th { font-weight: 600; }
+tr:nth-child(2n) { background: var(--bg-subtle); }
+
+.footnotes { margin-top: 24px; padding-top: 16px; font-size: .85em; color: var(--fg-muted); border-top: 1px solid var(--border); }
+
+/* Folder index and the way back to it from each page */
+.snoopdoc-nav { margin-bottom: 16px; font-size: .875em; color: var(--fg-muted); }
+.snoopdoc-title { margin-left: .5em; color: var(--fg-muted); }
+.snoopdoc-meta { font-size: .85em; color: var(--fg-muted); }
+summary { cursor: pointer; font-weight: 600; }
+li:has(> details) { list-style: none; }
+li > details, details > ul { margin-bottom: 0; }
+</style>
+</head>
+<body>
+<article class="markdown-body">
+$nav
+$body
+</article>
+<script>
+// cmark-gfm leaves headings without ids, give them GitHub-style ones so #section links work
+const seen = {};
+for (const heading of document.querySelectorAll("h1, h2, h3, h4, h5, h6")) {
+  const slug = heading.textContent.trim().toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, "").replace(/\s/g, "-");
+  const count = seen[slug] = slug in seen ? seen[slug] + 1 : 0;
+  heading.id ||= count ? slug + "-" + count : slug;
+}
+
+// <base> resolves #anchors against the Markdown folder, so scroll within this page instead
+document.addEventListener("click", (event) => {
+  const link = event.target.closest('a[href^="#"]');
+  if (!link) return;
+  event.preventDefault();
+  document.getElementById(decodeURIComponent(link.getAttribute("href").slice(1)))?.scrollIntoView();
+});
+</script>
+<script>
+// Highlighting and Mermaid come from a CDN, only for pages that use them.
+// Offline, code blocks stay plain and diagrams stay as their source.
+{
+  const load = (src, onload) => {
+    const script = document.createElement("script");
+    script.src = src;
+    script.onload = onload;
+    document.head.append(script);
+  };
+
+  const diagrams = document.querySelectorAll("pre > code.language-mermaid");
+  if (diagrams.length) {
+    load("https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.min.js", () => {
+      const scheme = "$color_scheme";
+      const dark = scheme === "dark" || (scheme !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+      for (const code of diagrams) {
+        const diagram = document.createElement("div");
+        diagram.className = "mermaid";
+        diagram.textContent = code.textContent;
+        code.parentElement.replaceWith(diagram);
+      }
+      mermaid.initialize({ startOnLoad: false, theme: dark ? "dark" : "default" });
+      mermaid.run();
+    });
+  }
+
+  // Like GitHub, only blocks that name their language
+  const highlighted = 'pre > code[class*="language-"]:not(.language-mermaid)';
+  if (document.querySelector(highlighted)) {
+    load("https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.11.1/highlight.min.js", () => {
+      hljs.configure({ cssSelector: highlighted, ignoreUnescapedHTML: true });
+      hljs.highlightAll();
+    });
+  }
+}
+</script>
+$live
+</body>
+</html>

@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+dist/
+
+# Builds of the extension
+build/
+*.so
+*.pyd
+CMakeUserPresets.json
+
+# Local tool state
+.boost/
+.DS_Store

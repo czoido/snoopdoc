@@ -145,7 +145,7 @@ tr:nth-child(2n) { background: var(--bg-subtle); }
 .snoopdoc-alert-caution { --alert: light-dark(#d1242f, #f85149); }
 
 /* Link to each heading, in the margin to its left while hovering it */
-h1, h2, h3, h4, h5, h6 { position: relative; }
+h1, h2, h3, h4, h5, h6 { position: relative; scroll-margin-top: 16px; }
 .snoopdoc-anchor { position: absolute; top: 0; left: -22px; display: flex; align-items: center; height: 1.25em; color: var(--fg-muted); opacity: 0; transition: opacity .15s; }
 :is(h1, h2, h3, h4, h5, h6):hover .snoopdoc-anchor, .snoopdoc-anchor:focus-visible { opacity: 1; }
 .snoopdoc-anchor:hover { color: var(--fg); }
@@ -233,6 +233,27 @@ li > details, details > ul { margin-bottom: 0; }
   cursor: pointer;
 }
 @media print { .snoopdoc-changes { display: none; } }
+
+/* "On this page": a collapsed list under the title, or a column beside the text when the window has room for it */
+.snoopdoc-outline { font-size: 13px; line-height: 1.4; }
+.snoopdoc-outline ul { margin: 0; padding: 0; list-style: none; }
+.snoopdoc-outline li + li { margin-top: 0; }
+.snoopdoc-outline a { display: block; padding: 3px 8px 3px 12px; color: var(--fg-muted); border-left: 2px solid var(--border-muted); }
+.snoopdoc-outline a:hover { color: var(--fg); text-decoration: none; }
+.snoopdoc-outline a[aria-current] { color: var(--fg); font-weight: 600; border-left-color: var(--accent); }
+.snoopdoc-outline-title { margin: 0 0 8px; font-weight: 600; color: var(--fg); }
+details.snoopdoc-outline { padding: 8px 12px; border: 1px solid var(--border); border-radius: 6px; }
+details.snoopdoc-outline summary { color: var(--fg-muted); }
+details.snoopdoc-outline[open] summary { margin-bottom: 8px; }
+nav.snoopdoc-outline { display: none; }
+@media (min-width: 1100px) {
+  .snoopdoc-page.snoopdoc-has-outline { display: grid; grid-template-columns: minmax(0, 1fr) 240px; max-width: 1252px; }
+  /* Auto margins would shrink the text to fit its content inside the grid, and the page is centered already */
+  .snoopdoc-has-outline .markdown-body { margin: 0; }
+  nav.snoopdoc-outline { display: block; position: sticky; top: 0; align-self: start; max-height: 100vh; overflow: auto; padding: 76px 16px 32px 0; }
+  details.snoopdoc-outline { display: none; }
+}
+@media print { nav.snoopdoc-outline, details.snoopdoc-outline { display: none; } }
 </style>
 </head>
 <body>
@@ -325,6 +346,75 @@ for (const heading of document.querySelectorAll("h1, h2, h3, h4, h5, h6")) {
   anchor.setAttribute("aria-label", "Link to this section");
   anchor.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 9.5l3-3M7 4.5l1-1a2.83 2.83 0 0 1 4 4l-1 1M9 11.5l-1 1a2.83 2.83 0 0 1-4-4l1-1"/></svg>';
   heading.prepend(anchor);
+}
+
+// "On this page", once a document has four sections or more: headings down to h3, without the title when it is
+// the only h1. The list goes in a column beside the text and, for narrow windows, collapsed under the title.
+{
+  const headings = [...document.querySelectorAll(".markdown-body :is(h1, h2, h3)")];
+  const title = headings[0]?.tagName === "H1" && document.querySelectorAll(".markdown-body h1").length === 1
+    ? headings.shift() : null;
+  if (headings.length >= 4) {
+    const top = Math.min(...headings.map((heading) => Number(heading.tagName[1])));
+    const links = headings.map(() => []);
+    const list = () => {
+      const ul = document.createElement("ul");
+      headings.forEach((heading, i) => {
+        const link = document.createElement("a");
+        link.href = heading.querySelector(".snoopdoc-anchor").href;
+        link.textContent = heading.textContent.trim();
+        link.style.paddingLeft = 12 + 12 * (Number(heading.tagName[1]) - top) + "px";
+        const li = document.createElement("li");
+        li.append(link);
+        ul.append(li);
+        links[i].push(link);
+      });
+      return ul;
+    };
+
+    const page = document.querySelector(".snoopdoc-page");
+    const nav = document.createElement("nav");
+    nav.className = "snoopdoc-outline";
+    nav.setAttribute("aria-label", "On this page");
+    const label = document.createElement("p");
+    label.className = "snoopdoc-outline-title";
+    label.textContent = "On this page";
+    nav.append(label, list());
+    page.append(nav);
+    page.classList.add("snoopdoc-has-outline");
+
+    const details = document.createElement("details");
+    details.className = "snoopdoc-outline";
+    const summary = document.createElement("summary");
+    summary.textContent = "On this page";
+    details.append(summary, list());
+    const article = document.querySelector(".markdown-body");
+    const after = title || article.querySelector(":scope > .snoopdoc-nav");
+    after ? after.after(details) : article.prepend(details);
+
+    // The section being read: the last heading scrolled up to the top of the window. Measured close to the top,
+    // so jumping to a short section doesn't mark the one after it, which is in view too.
+    let scheduled = false;
+    const update = () => {
+      scheduled = false;
+      let current = 0;
+      headings.forEach((heading, i) => { if (heading.getBoundingClientRect().top < 40) current = i; });
+      // At the end of the page the last headings can't reach the top: the one jumped to, or else the last one
+      if (scrollY > 0 && innerHeight + scrollY >= document.documentElement.scrollHeight - 2) {
+        const target = headings.findIndex((heading) => "#" + encodeURIComponent(heading.id) === location.hash);
+        current = target >= current ? target : headings.length - 1;
+      }
+      links.forEach((pair, i) => pair.forEach((link) =>
+        i === current ? link.setAttribute("aria-current", "location") : link.removeAttribute("aria-current")));
+    };
+    addEventListener("scroll", () => {
+      if (!scheduled) requestAnimationFrame(update);
+      scheduled = true;
+    }, { passive: true });
+    // A jump at the end of the page may not scroll at all
+    addEventListener("hashchange", update);
+    update();
+  }
 }
 
 // <base> resolves #anchors against the Markdown folder, so scroll within this page instead

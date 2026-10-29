@@ -7,6 +7,7 @@
 - GitHub Flavored Markdown through [cmark-gfm](https://github.com/github/cmark-gfm), GitHub's own parser: tables, task lists, footnotes, strikethrough and autolinks. Alerts (`> [!NOTE]` and the rest) look as they do on GitHub, and YAML front matter shows as a table.
 - Syntax highlighting and Mermaid diagrams, loaded from a CDN only by pages that use them.
 - A copy button and the language name on every code block, and a link next to every heading.
+- A button at the top of each page that copies the path of its Markdown file, to paste into a prompt or a terminal.
 - A folder becomes an index of its Markdown files that skips what `.gitignore` ignores. Links between files work, and a link to a folder opens its README.
 - Light and dark themes. Pages follow the system setting, and a toggle at the top of each one remembers your pick.
 

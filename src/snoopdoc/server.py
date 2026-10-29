@@ -155,7 +155,7 @@ class Server(ThreadingHTTPServer):
         relative = source.relative_to(self.root).as_posix()
         body = markdown_to_html(source.read_text(encoding="utf-8", errors="replace"))
         return page(relative, self.url_for(source.parent), self.theme, body,
-                    nav_bar("/", self.root.name, relative), self.live_script(source, version))
+                    nav_bar("/", self.root.name, relative), self.live_script(source, version), str(source))
 
     def index_page(self, folder: Path) -> str:
         version = self.version(folder)

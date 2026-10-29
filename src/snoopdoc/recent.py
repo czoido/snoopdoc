@@ -66,7 +66,7 @@ def render_recent(root: Path, hours: float, theme: str = "auto") -> Optional[Pat
         body = markdown_to_html(source.read_text(encoding="utf-8", errors="replace"))
         rendered = output / f"{digest(source)}-{source.stem}.html"
         rendered.write_text(page(source.name, f"{source.parent.as_uri()}/", theme, body,
-                                 nav_bar(index.as_uri(), "Recent", f"{folder}/{source.name}")),
+                                 nav_bar(index.as_uri(), "Recent", f"{folder}/{source.name}"), source=str(source)),
                             encoding="utf-8")
         title = first_heading(body)
         items.append(

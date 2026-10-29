@@ -98,8 +98,11 @@ def digest(path: Path) -> str:
     return hashlib.sha1(str(path).encode()).hexdigest()[:10]
 
 
-def page(title: str, base: str, theme: str, body: str, nav: str = "", live: str = "") -> str:
-    """A standalone HTML page around a rendered ``body``, with relative URLs resolving against ``base``."""
+def page(title: str, base: str, theme: str, body: str, nav: str = "", live: str = "", source: str = "") -> str:
+    """A standalone HTML page around a rendered ``body``, with relative URLs resolving against ``base``.
+
+    ``source`` is the Markdown file the page shows, for its copy path button. Index pages leave it empty.
+    """
     return TEMPLATE.substitute(
         title=html.escape(title),
         base=html.escape(base),
@@ -107,6 +110,8 @@ def page(title: str, base: str, theme: str, body: str, nav: str = "", live: str 
         nav=nav,
         body=body,
         live=live,
+        source=html.escape(source),
+        source_name=html.escape(Path(source).name),
     )
 
 
@@ -122,7 +127,8 @@ def render(source: Path, theme: str = "auto", output: Optional[Path] = None) -> 
     output = output or Path(tempfile.gettempdir()) / f"snoopdoc-{digest(source)}-{source.stem}.html"
     body = markdown_to_html(source.read_text(encoding="utf-8"))
     # <base> makes relative links and images resolve against the Markdown file's folder
-    output.write_text(page(source.name, f"{source.parent.as_uri()}/", theme, body), encoding="utf-8")
+    output.write_text(page(source.name, f"{source.parent.as_uri()}/", theme, body, source=str(source)),
+                      encoding="utf-8")
     return output
 
 
@@ -228,7 +234,8 @@ def render_index(root: Path, theme: str = "auto") -> Optional[Path]:
         titles[source] = first_heading(body)
         rendered.parent.mkdir(parents=True, exist_ok=True)
         rendered.write_text(page(relative, f"{source.parent.as_uri()}/", theme,
-                                 link_pages(body, source.parent, targets), nav_bar(index.as_uri(), root.name, relative)),
+                                 link_pages(body, source.parent, targets), nav_bar(index.as_uri(), root.name, relative),
+                                 source=str(source)),
                             encoding="utf-8")
 
     body = index_body(root, titles, lambda source: pages[source].as_uri())

@@ -53,6 +53,8 @@
   --hl-tag: light-dark(#116329, #7ee787);
   --hl-addition-bg: light-dark(#dafbe1, #033a16);
   --hl-deletion-bg: light-dark(#ffebe9, #67060c);
+  /* Changed blocks: fluorescent yellow, and in dark mode a fuchsia dark enough for light text */
+  --changed: light-dark(#fff44f, #c2189f);
 }
 
 * { box-sizing: border-box; }
@@ -204,6 +206,33 @@ li > details, details > ul { margin-bottom: 0; }
   .snoopdoc-copy { opacity: 1; }
   .snoopdoc-lang { right: 44px; }
 }
+
+/* Blocks changed since the tab last showed the page get a tint that holds for a moment and then fades,
+   and a button leads to those out of view */
+@keyframes snoopdoc-changed {
+  from, 40% {
+    background-color: var(--changed);
+    /* Spreads the tint a little past the text without moving it */
+    box-shadow: 0 0 0 4px var(--changed);
+  }
+}
+.snoopdoc-changed { animation: snoopdoc-changed 6s ease-in; }
+.snoopdoc-changes {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 14px;
+  font-family: inherit;
+  font-size: 13px;
+  color: var(--fg);
+  background: var(--changed);
+  border: 0;
+  border-radius: 16px;
+  box-shadow: 0 2px 8px rgb(0 0 0 / .25);
+  cursor: pointer;
+}
+@media print { .snoopdoc-changes { display: none; } }
 </style>
 </head>
 <body>
@@ -222,6 +251,65 @@ $nav
 $body
 </article>
 </div>
+<script>
+// Changes between reloads, for pages of one file: a block that is new or different from the last time this tab showed
+// the page gets tinted as it comes into view. List items count as blocks of their own, Mermaid diagrams don't count.
+// Runs first, as the scripts below rewrite the DOM it fingerprints.
+if (document.querySelector(".snoopdoc-path").dataset.path) {
+  const blocks = [...document.querySelector(".markdown-body").children]
+    .filter((block) => !block.matches(".snoopdoc-nav, pre:has(> code.language-mermaid)"))
+    .flatMap((block) => (block.matches("ul, ol") ? [...block.children] : [block]));
+  const fingerprint = (text) => {
+    let hash = 2166136261;  // FNV-1a
+    for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
+    return (hash >>> 0).toString(36);
+  };
+  const prints = blocks.map((block) => fingerprint(block.outerHTML));
+  const key = "snoopdoc-blocks:" + location.pathname;
+  let before = null;
+  try {
+    before = JSON.parse(sessionStorage.getItem(key));
+    sessionStorage.setItem(key, JSON.stringify(prints));
+  } catch {}  // storage blocked: nothing to compare with
+
+  // Counted, so a block repeated one more time than before also shows
+  const left = new Map();
+  for (const print of before || []) left.set(print, (left.get(print) || 0) + 1);
+  const unseen = new Set(before ? blocks.filter((block, i) => {
+    const count = left.get(prints[i]);
+    if (count) left.set(prints[i], count - 1);
+    return !count;
+  }) : []);
+
+  // Hidden until the observer has taken out the changes already in view
+  const button = document.createElement("button");
+  button.className = "snoopdoc-changes";
+  button.type = "button";
+  button.hidden = true;
+  const update = () => {
+    const next = unseen.values().next().value;
+    button.hidden = !next;
+    if (next) {
+      const arrow = next.getBoundingClientRect().top < 0 ? "↑" : "↓";
+      button.textContent = arrow + " " + unseen.size + (unseen.size === 1 ? " change" : " changes");
+    }
+  };
+  button.addEventListener("click", () => unseen.values().next().value?.scrollIntoView({ behavior: "smooth", block: "center" }));
+  document.body.append(button);
+
+  const observer = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      entry.target.classList.add("snoopdoc-changed");
+      unseen.delete(entry.target);
+      observer.unobserve(entry.target);
+    }
+    update();
+  });
+  for (const block of unseen) observer.observe(block);
+  addEventListener("scroll", update, { passive: true });
+}
+</script>
 <script>
 // cmark-gfm leaves headings without ids, give them GitHub-style ones so #section links work
 const seen = {};

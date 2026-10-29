@@ -35,7 +35,7 @@ snoop --theme dark       # start in dark instead of following the system setting
 
 `--theme` sets the theme a page starts with and defaults to `auto`, the system setting. Once you click the sun/moon toggle at the top of a page, the browser remembers your pick and it wins over `--theme`. Static pages share that choice only in browsers that share storage between local files, and live servers lose it when they restart on a new port.
 
-`--watch` on a single file serves the whole git repository around it (or its folder outside git), so links to other files keep working. Without `--watch` the pages are static HTML files in the temp folder, and `--no-open` prints their path instead of opening them.
+`--watch` on a single file serves the whole git repository around it (or its folder outside git), so links to other files keep working. When a page reloads, the blocks that changed since the tab last showed it light up for a few seconds as they come into view, and a button at the bottom leads to those further down. Without `--watch` the pages are static HTML files in the temp folder, and `--no-open` prints their path instead of opening them.
 
 ## Claude Code hook
 

@@ -1,5 +1,7 @@
 # snoopdoc
 
+[![CI](https://github.com/czoido/snoopdoc/actions/workflows/ci.yml/badge.svg)](https://github.com/czoido/snoopdoc/actions/workflows/ci.yml)
+
 *Drop it like it's .md.*
 
 `snoop` renders Markdown the way GitHub does and opens it in your browser. Point it at a file or a folder, or hook it into Claude Code: every Markdown file the agent writes pops up in a tab and reloads while the agent keeps editing it.
@@ -14,7 +16,7 @@
 
 ## Install
 
-You need Python 3.9 or newer, a C++17 compiler and CMake. The build backend brings Conan along and compiles cmark-gfm from source, so the first install takes a minute.
+You need Python 3.10 or newer, a C++17 compiler and CMake. The build backend brings Conan along and compiles cmark-gfm from source, so the first install takes a minute.
 
 From a clone of this repository:
 
@@ -68,6 +70,19 @@ The tests in `tests/` need that compiled parser, so they run against a fresh bui
 ```sh
 uv run --reinstall-package snoopdoc --with pytest pytest
 ```
+
+## Releasing
+
+Set the new version in `pyproject.toml`, commit, then tag and push:
+
+```sh
+git tag v0.2.0
+git push origin v0.2.0
+```
+
+The tag runs `.github/workflows/release.yml`, which builds wheels for Linux, macOS and Windows with [cibuildwheel](https://cibuildwheel.pypa.io/) plus the sdist, tests every wheel, and publishes them to PyPI. Running the workflow by hand from the Actions tab builds everything without publishing.
+
+Publishing uses PyPI's trusted publishing, so it needs a one-time setup on PyPI: add a trusted publisher for this repository with workflow `release.yml` and environment `pypi`, and create that environment in the repository settings.
 
 ## License
 

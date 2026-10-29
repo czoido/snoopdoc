@@ -11,7 +11,8 @@ description = "Snoop on the Markdown your coding agent writes, rendered like Git
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
-requires-python = ">=3.9"
+# nanobind 3 needs 3.10
+requires-python = ">=3.10"
 keywords = ["markdown", "viewer", "gfm", "live-reload", "claude-code", "agents"]
 classifiers = [
     "Development Status :: 3 - Alpha",
@@ -28,3 +29,16 @@ snoopdoc = "snoopdoc.cli:main"
 
 [tool.conan-py-build.sdist]
 include = ["_backend", "recipes"]
+
+# Release wheels, built by .github/workflows/release.yml
+[tool.cibuildwheel]
+# Every CPython from requires-python on. Left out: free-threaded builds, as the module doesn't declare support
+# for them, musl and 32-bit platforms. Those users build from the sdist.
+skip = ["*t-*", "*-musllinux*", "*-manylinux_i686", "*-win32"]
+test-requires = ["pytest"]
+test-command = "pytest -p no:cacheprovider {project}/tests"
+
+[tool.cibuildwheel.macos]
+# The profiles in profiles/ build for the same target
+environment = { MACOSX_DEPLOYMENT_TARGET = "11.0" }
+repair-wheel-command = "MACOSX_DEPLOYMENT_TARGET=11.0 delocate-wheel --require-archs {delocate_archs} -w {dest_dir} -v {wheel}"

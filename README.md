@@ -4,10 +4,11 @@
 
 `snoop` renders Markdown the way GitHub does and opens it in your browser. Point it at a file or a folder, or hook it into Claude Code: every Markdown file the agent writes pops up in a tab and reloads while the agent keeps editing it.
 
-- GitHub Flavored Markdown through [cmark-gfm](https://github.com/github/cmark-gfm), GitHub's own parser: tables, task lists, footnotes, strikethrough and autolinks.
+- GitHub Flavored Markdown through [cmark-gfm](https://github.com/github/cmark-gfm), GitHub's own parser: tables, task lists, footnotes, strikethrough and autolinks. Alerts (`> [!NOTE]` and the rest) look as they do on GitHub, and YAML front matter shows as a table.
 - Syntax highlighting and Mermaid diagrams, loaded from a CDN only by pages that use them.
+- A copy button and the language name on every code block, and a link next to every heading.
 - A folder becomes an index of its Markdown files that skips what `.gitignore` ignores. Links between files work, and a link to a folder opens its README.
-- Light, dark or automatic theme.
+- Light and dark themes. Pages follow the system setting, and a toggle at the top of each one remembers your pick.
 
 ## Install
 
@@ -28,8 +29,10 @@ snoop README.md          # render one file and open it
 snoop                    # index every Markdown file under the current folder
 snoop docs/ --watch      # serve live, pages reload when their files change
 snoop --recent           # Markdown changed here in the last 24 h, plus what agents wrote anywhere
-snoop --theme auto       # follow the system light/dark setting
+snoop --theme dark       # start in dark instead of following the system setting
 ```
+
+`--theme` sets the theme a page starts with and defaults to `auto`, the system setting. Once you click the sun/moon toggle at the top of a page, the browser remembers your pick and it wins over `--theme`. Static pages share that choice only in browsers that share storage between local files, and live servers lose it when they restart on a new port.
 
 `--watch` on a single file serves the whole git repository around it (or its folder outside git), so links to other files keep working. Without `--watch` the pages are static HTML files in the temp folder, and `--no-open` prints their path instead of opening them.
 
@@ -50,7 +53,7 @@ Add this to `~/.claude/settings.json` to see every Markdown file an agent writes
 }
 ```
 
-Use the full path from `which snoop` if Claude Code runs with a minimal `PATH`, and add `--theme auto` or `--theme dark` to the command to change the theme.
+Use the full path from `which snoop` if Claude Code runs with a minimal `PATH`, and add `--theme light` or `--theme dark` to the command to stop following the system setting.
 
 The hook starts one live server per project in the background and opens each file once. Later edits reload the tab that is already open, and a tab you close stays closed. A server with no open pages exits after 10 minutes. The hook skips Claude Code's own notes under `~/.claude/projects`, `SNOOPDOC_HOOK=0` turns it off, and `snoop --recent` lists what it has seen.
 

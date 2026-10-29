@@ -8,8 +8,7 @@ import time
 from pathlib import Path
 from typing import List, Optional
 
-from ._core import to_html
-from .render import digest, find_markdown, first_heading, nav_bar, page
+from .render import digest, find_markdown, first_heading, markdown_to_html, nav_bar, page
 
 # Files the Claude Code hook saw an agent write, newest last
 LOG = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "snoopdoc" / "written.txt"
@@ -49,7 +48,7 @@ def age(seconds: float) -> str:
     return f"{int(seconds // 86400)} d ago"
 
 
-def render_recent(root: Path, hours: float, theme: str = "light") -> Optional[Path]:
+def render_recent(root: Path, hours: float, theme: str = "auto") -> Optional[Path]:
     """Render the files ``recent_files`` finds plus a page listing them, and return that page."""
     sources = recent_files(root, hours)
     if not sources:
@@ -64,7 +63,7 @@ def render_recent(root: Path, hours: float, theme: str = "light") -> Optional[Pa
     for source in sources:
         # Shown by folder, ~ for the home folder, as these can come from anywhere
         folder = f"~/{source.parent.relative_to(Path.home())}" if Path.home() in source.parents else str(source.parent)
-        body = to_html(source.read_text(encoding="utf-8", errors="replace"))
+        body = markdown_to_html(source.read_text(encoding="utf-8", errors="replace"))
         rendered = output / f"{digest(source)}-{source.stem}.html"
         rendered.write_text(page(source.name, f"{source.parent.as_uri()}/", theme, body,
                                  nav_bar(index.as_uri(), "Recent", f"{folder}/{source.name}")),

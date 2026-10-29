@@ -18,8 +18,8 @@ from typing import Optional
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 from urllib.request import urlopen
 
-from ._core import to_html
-from .render import MARKDOWN_SUFFIXES, digest, find_markdown, first_heading, index_body, nav_bar, page
+from .render import (MARKDOWN_SUFFIXES, digest, find_markdown, first_heading, index_body, markdown_to_html,
+                     nav_bar, page)
 
 POLL_SECONDS = 1
 # A page counts as open while it polled within this many seconds
@@ -153,13 +153,13 @@ class Server(ThreadingHTTPServer):
         # Take the version before reading, so a write in between still triggers a reload
         version = self.version(source)
         relative = source.relative_to(self.root).as_posix()
-        body = to_html(source.read_text(encoding="utf-8", errors="replace"))
+        body = markdown_to_html(source.read_text(encoding="utf-8", errors="replace"))
         return page(relative, self.url_for(source.parent), self.theme, body,
                     nav_bar("/", self.root.name, relative), self.live_script(source, version))
 
     def index_page(self, folder: Path) -> str:
         version = self.version(folder)
-        titles = {source: first_heading(to_html(source.read_text(encoding="utf-8", errors="replace")))
+        titles = {source: first_heading(markdown_to_html(source.read_text(encoding="utf-8", errors="replace")))
                   for source in find_markdown(folder)}
         nav = "" if folder == self.root else nav_bar("/", self.root.name, folder.relative_to(self.root).as_posix() + "/")
         return page(folder.name, self.url_for(folder), self.theme, index_body(folder, titles, self.url_for),

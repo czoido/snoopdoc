@@ -1,14 +1,42 @@
 <!DOCTYPE html>
-<html>
+<html data-theme="$theme">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>$title</title>
 <base href="$base">
+<script>
+// The theme starts as generated, unless the toggle saved another one. "auto" is resolved to the
+// system setting here and again whenever that changes, so the rest of the page only sees light or dark.
+{
+  const html = document.documentElement;
+  const system = matchMedia("(prefers-color-scheme: dark)");
+  let choice = html.dataset.theme;
+  try {
+    const saved = localStorage.getItem("snoopdoc-theme");
+    if (["auto", "light", "dark"].includes(saved)) choice = saved;
+  } catch {}  // storage blocked: keep the generated theme
+
+  const apply = () => {
+    html.dataset.theme = choice === "auto" ? (system.matches ? "dark" : "light") : choice;
+    document.dispatchEvent(new Event("snoopdoc-theme"));
+  };
+  apply();
+  system.addEventListener("change", () => choice === "auto" && apply());
+  document.addEventListener("click", (event) => {
+    if (!event.target.closest(".snoopdoc-theme")) return;
+    choice = html.dataset.theme === "dark" ? "light" : "dark";
+    try { localStorage.setItem("snoopdoc-theme", choice); } catch {}
+    apply();
+  });
+}
+</script>
 <style>
-/* "light dark" follows the system setting, "light" or "dark" forces one */
+/* The script above settles on "light" or "dark", "auto" only shows while it has not run */
+:root[data-theme="auto"] { color-scheme: light dark; }
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
 :root {
-  color-scheme: $color_scheme;
   --fg: light-dark(#1f2328, #f0f6fc);
   --fg-muted: light-dark(#59636e, #9198a1);
   --bg: light-dark(#ffffff, #0d1117);
@@ -97,6 +125,25 @@ tr:nth-child(2n) { background: var(--bg-subtle); }
 
 .footnotes { margin-top: 24px; padding-top: 16px; font-size: .85em; color: var(--fg-muted); border-top: 1px solid var(--border); }
 
+/* YAML front matter, one row per key. Nested values keep their YAML layout */
+.snoopdoc-frontmatter th { text-align: left; vertical-align: top; }
+.snoopdoc-frontmatter td > code { display: block; padding: 0; white-space: pre; background: transparent; }
+
+/* GitHub alerts: > [!NOTE], [!TIP], [!IMPORTANT], [!WARNING] and [!CAUTION] */
+.snoopdoc-alert { padding: .5em 1em; color: inherit; border-left-color: var(--alert); }
+.snoopdoc-alert-title { display: flex; align-items: center; gap: .5em; margin-bottom: .5em; font-weight: 500; color: var(--alert); }
+.snoopdoc-alert-note { --alert: light-dark(#0969da, #4493f8); }
+.snoopdoc-alert-tip { --alert: light-dark(#1a7f37, #3fb950); }
+.snoopdoc-alert-important { --alert: light-dark(#8250df, #ab7df8); }
+.snoopdoc-alert-warning { --alert: light-dark(#9a6700, #d29922); }
+.snoopdoc-alert-caution { --alert: light-dark(#d1242f, #f85149); }
+
+/* Link to each heading, in the margin to its left while hovering it */
+h1, h2, h3, h4, h5, h6 { position: relative; }
+.snoopdoc-anchor { position: absolute; top: 0; left: -22px; display: flex; align-items: center; height: 1.25em; color: var(--fg-muted); opacity: 0; transition: opacity .15s; }
+:is(h1, h2, h3, h4, h5, h6):hover .snoopdoc-anchor, .snoopdoc-anchor:focus-visible { opacity: 1; }
+.snoopdoc-anchor:hover { color: var(--fg); }
+
 /* Folder index and the way back to it from each page */
 .snoopdoc-nav { margin-bottom: 16px; font-size: .875em; color: var(--fg-muted); }
 .snoopdoc-title { margin-left: .5em; color: var(--fg-muted); }
@@ -104,13 +151,62 @@ tr:nth-child(2n) { background: var(--bg-subtle); }
 summary { cursor: pointer; font-weight: 600; }
 li:has(> details) { list-style: none; }
 li > details, details > ul { margin-bottom: 0; }
+
+/* Icon buttons: the theme toggle and the copy button of code blocks. They stay out of prints */
+.snoopdoc-theme, .snoopdoc-copy {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--fg-muted);
+  border: 1px solid var(--border);
+  cursor: pointer;
+  transition: color .15s, background-color .15s, opacity .15s;
+}
+.snoopdoc-theme:hover, .snoopdoc-copy:hover { color: var(--fg); }
+.snoopdoc-theme:focus-visible, .snoopdoc-copy:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.snoopdoc-theme svg, .snoopdoc-copy svg, .snoopdoc-anchor svg, .snoopdoc-alert-title svg { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+@media print { .snoopdoc-theme, .snoopdoc-copy { display: none; } }
+
+/* Theme toggle: in the top padding, level with the right edge of the text. It scrolls away */
+.snoopdoc-page { position: relative; max-width: 1012px; margin: 0 auto; }
+.snoopdoc-theme { top: 2px; right: 32px; background: transparent; border-radius: 50%; }
+.snoopdoc-theme:hover { background: var(--bg-subtle); }
+/* Shows the theme a click switches to */
+.snoopdoc-theme .sun, :root[data-theme="dark"] .snoopdoc-theme .moon { display: none; }
+:root[data-theme="dark"] .snoopdoc-theme .sun { display: block; }
+
+/* Copy button: shown while hovering the block, always on touch screens. Its wrapper keeps it in place when the code scrolls.
+   The language name takes the same corner and steps aside for the button */
+.snoopdoc-code { position: relative; }
+.snoopdoc-copy { top: 8px; right: 8px; background: var(--bg); border-radius: 6px; opacity: 0; }
+.snoopdoc-code:hover .snoopdoc-copy, .snoopdoc-copy:focus-visible, .snoopdoc-copy[data-copied] { opacity: 1; }
+.snoopdoc-lang { position: absolute; top: 4px; right: 10px; font-size: 12px; line-height: 1; color: var(--fg-muted); pointer-events: none; user-select: none; transition: opacity .15s; }
+@media (hover: hover) {
+  .snoopdoc-code:hover .snoopdoc-lang, .snoopdoc-copy:focus-visible + .snoopdoc-lang, .snoopdoc-copy[data-copied] + .snoopdoc-lang { opacity: 0; }
+}
+@media (hover: none) {
+  .snoopdoc-copy { opacity: 1; }
+  .snoopdoc-lang { right: 44px; }
+}
+.snoopdoc-copy .check, .snoopdoc-copy[data-copied] .copy { display: none; }
+.snoopdoc-copy[data-copied] { color: var(--hl-tag); }
+.snoopdoc-copy[data-copied] .check { display: block; }
 </style>
 </head>
 <body>
+<div class="snoopdoc-page">
+<button class="snoopdoc-theme" type="button" aria-label="Switch between light and dark theme" title="Switch between light and dark theme">
+<svg class="sun" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1v1.8M8 13.2V15M1 8h1.8M13.2 8H15M3.05 3.05l1.27 1.27M11.68 11.68l1.27 1.27M3.05 12.95l1.27-1.27M11.68 4.32l1.27-1.27"/></svg>
+<svg class="moon" viewBox="0 0 16 16" aria-hidden="true"><path d="M14 8.53A6 6 0 1 1 7.47 2 4.67 4.67 0 0 0 14 8.53z"/></svg>
+</button>
 <article class="markdown-body">
 $nav
 $body
 </article>
+</div>
 <script>
 // cmark-gfm leaves headings without ids, give them GitHub-style ones so #section links work
 const seen = {};
@@ -118,6 +214,14 @@ for (const heading of document.querySelectorAll("h1, h2, h3, h4, h5, h6")) {
   const slug = heading.textContent.trim().toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, "").replace(/\s/g, "-");
   const count = seen[slug] = slug in seen ? seen[slug] + 1 : 0;
   heading.id ||= count ? slug + "-" + count : slug;
+
+  // A link to the heading. Absolute, as <base> would point a bare #id at the Markdown folder
+  const anchor = document.createElement("a");
+  anchor.className = "snoopdoc-anchor";
+  anchor.href = location.href.split("#")[0] + "#" + encodeURIComponent(heading.id);
+  anchor.setAttribute("aria-label", "Link to this section");
+  anchor.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 9.5l3-3M7 4.5l1-1a2.83 2.83 0 0 1 4 4l-1 1M9 11.5l-1 1a2.83 2.83 0 0 1-4-4l1-1"/></svg>';
+  heading.prepend(anchor);
 }
 
 // <base> resolves #anchors against the Markdown folder, so scroll within this page instead
@@ -127,6 +231,61 @@ document.addEventListener("click", (event) => {
   event.preventDefault();
   document.getElementById(decodeURIComponent(link.getAttribute("href").slice(1)))?.scrollIntoView();
 });
+</script>
+<script>
+// A copy button and the language name on every code block, except the Mermaid ones that become diagrams
+{
+  const icons =
+    '<svg class="copy" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/>' +
+    '<path d="M5.5 9.5H3A1.5 1.5 0 0 1 1.5 8V3A1.5 1.5 0 0 1 3 1.5h5A1.5 1.5 0 0 1 9.5 3v2.5"/></svg>' +
+    '<svg class="check" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg>';
+  for (const pre of document.querySelectorAll("pre:not(:has(> code.language-mermaid))")) {
+    const wrapper = document.createElement("div");
+    wrapper.className = "snoopdoc-code";
+    const button = document.createElement("button");
+    button.className = "snoopdoc-copy";
+    button.type = "button";
+    button.title = "Copy code";
+    button.setAttribute("aria-label", "Copy code");
+    button.innerHTML = icons;
+    pre.replaceWith(wrapper);
+    wrapper.append(pre, button);
+
+    const language = pre.querySelector("code")?.className.match(/language-(\S+)/);
+    if (language) {
+      const label = document.createElement("span");
+      label.className = "snoopdoc-lang";
+      label.textContent = language[1];
+      wrapper.append(label);
+    }
+  }
+
+  const copy = async (text) => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      // No async clipboard here, e.g. a page opened from disk in some browsers
+      const field = document.createElement("textarea");
+      field.value = text;
+      field.style.position = "fixed";
+      document.body.append(field);
+      field.select();
+      const copied = document.execCommand("copy");
+      field.remove();
+      if (!copied) throw new Error("copy failed");
+    }
+  };
+
+  document.addEventListener("click", async (event) => {
+    const button = event.target.closest(".snoopdoc-copy");
+    if (!button) return;
+    // Without the final newline, so pasting a command into a terminal doesn't run it
+    const code = button.previousElementSibling.textContent;
+    try { await copy(code.endsWith("\n") ? code.slice(0, -1) : code); } catch { return; }
+    button.dataset.copied = "";
+    setTimeout(() => delete button.dataset.copied, 1500);
+  });
+}
 </script>
 <script>
 // Highlighting and Mermaid come from a CDN, only for pages that use them.
@@ -142,16 +301,25 @@ document.addEventListener("click", (event) => {
   const diagrams = document.querySelectorAll("pre > code.language-mermaid");
   if (diagrams.length) {
     load("https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.min.js", () => {
-      const scheme = "$color_scheme";
-      const dark = scheme === "dark" || (scheme !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+      const nodes = [];
       for (const code of diagrams) {
         const diagram = document.createElement("div");
         diagram.className = "mermaid";
-        diagram.textContent = code.textContent;
+        diagram.dataset.source = code.textContent;
         code.parentElement.replaceWith(diagram);
+        nodes.push(diagram);
       }
-      mermaid.initialize({ startOnLoad: false, theme: dark ? "dark" : "default" });
-      mermaid.run();
+      // Mermaid draws with fixed colors, so the diagrams are drawn again when the theme changes
+      const draw = () => {
+        for (const diagram of nodes) {
+          diagram.textContent = diagram.dataset.source;
+          diagram.removeAttribute("data-processed");
+        }
+        mermaid.initialize({ startOnLoad: false, theme: document.documentElement.dataset.theme === "dark" ? "dark" : "default" });
+        mermaid.run({ nodes });
+      };
+      draw();
+      document.addEventListener("snoopdoc-theme", draw);
     });
   }
 

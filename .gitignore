@@ -14,3 +14,6 @@ CMakeUserPresets.json
 # Local tool state
 .boost/
 .DS_Store
+
+# Local notes
+/ROADMAP.md

@@ -14,7 +14,7 @@ from pathlib import Path
 
 from .hook import run_hook
 from .recent import render_recent
-from .render import COLOR_SCHEMES, project_root, render, render_index
+from .render import THEMES, project_root, render, render_index
 from .server import serve
 
 
@@ -24,8 +24,9 @@ def main() -> int:
     parser.add_argument("--version", action="version", version=f"%(prog)s {version('snoopdoc')}")
     parser.add_argument("path", type=Path, nargs="?", default=Path("."),
                         help="Markdown file to view, or folder to index (default: the current folder)")
-    parser.add_argument("--theme", choices=COLOR_SCHEMES, default="light",
-                        help="color theme, 'auto' follows the system setting (default: light)")
+    parser.add_argument("--theme", choices=THEMES, default="auto",
+                        help="color theme to start with, 'auto' follows the system setting (default: auto). "
+                             "The toggle on each page overrides it")
     parser.add_argument("--no-open", action="store_true",
                         help="don't open the browser, only print the path or URL of the result")
     mode = parser.add_mutually_exclusive_group()

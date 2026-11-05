@@ -180,9 +180,10 @@ li > details, details > ul { margin-bottom: 0; }
 :is(.snoopdoc-path, .snoopdoc-copy)[data-copied] { color: var(--hl-tag); }
 :is(.snoopdoc-path, .snoopdoc-copy)[data-copied] .check { display: block; }
 
-/* Copy path button and theme toggle: in the top padding, level with the right edge of the text. They scroll away */
+/* Copy path button and theme toggle: in the top padding, level with the right edge of the text. They scroll away.
+   Above the sticky outline, whose top padding covers them on wide pages */
 .snoopdoc-page { position: relative; max-width: 1012px; margin: 0 auto; }
-.snoopdoc-theme, .snoopdoc-path { top: 2px; background: transparent; border-radius: 14px; }
+.snoopdoc-theme, .snoopdoc-path { top: 2px; z-index: 1; background: transparent; border-radius: 14px; }
 .snoopdoc-theme { right: 32px; }
 /* The file name after a copy icon, with the full path in the tooltip */
 .snoopdoc-path { right: 68px; display: flex; gap: 6px; width: auto; max-width: 50%; padding: 0 10px; font-family: inherit; font-size: 12px; }

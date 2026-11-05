@@ -1,8 +1,6 @@
 [build-system]
-requires = ["conan-py-build>=0.6.4"]
-# Thin wrapper over conan_py_build.build that exports the recipes in recipes/ first
-build-backend = "snoopdoc_backend"
-backend-path = ["_backend"]
+requires = ["conan-py-build>=0.7.0"]
+build-backend = "conan_py_build.build"
 
 [project]
 name = "snoopdoc"
@@ -27,8 +25,9 @@ snoop = "snoopdoc.cli:main"
 # Same command under the package name, for systems where "snoop" is taken
 snoopdoc = "snoopdoc.cli:main"
 
-[tool.conan-py-build.sdist]
-include = ["_backend", "recipes"]
+[tool.conan-py-build]
+local-recipes = ["recipes/cmark-gfm/all"]
+extra-arguments = ["-s=compiler.cppstd=17"]
 
 # Release wheels, built by .github/workflows/release.yml
 [tool.cibuildwheel]

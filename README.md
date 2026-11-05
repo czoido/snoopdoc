@@ -63,7 +63,7 @@ The hook starts one live server per project in the background and opens each fil
 
 ## How it is built
 
-The parser is cmark-gfm compiled into a small [nanobind](https://github.com/wjakob/nanobind) extension (`src/core.cpp`), built by [conan-py-build](https://github.com/conan-io/conan-py-build). cmark-gfm has no ConanCenter recipe yet, so this repository ships one in `recipes/`, and a thin PEP 517 backend in `_backend/` exports it to the Conan cache before handing over to conan-py-build.
+The parser is cmark-gfm compiled into a small [nanobind](https://github.com/wjakob/nanobind) extension (`src/core.cpp`), built by [conan-py-build](https://github.com/conan-io/conan-py-build). cmark-gfm has no ConanCenter recipe yet, so this repository ships one in `recipes/`.
 
 The tests in `tests/` need that compiled parser, so they run against a fresh build of the package:
 

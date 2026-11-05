@@ -11,7 +11,7 @@ class SnoopdocConan(ConanFile):
         cmake_layout(self)
 
     def requirements(self):
-        # Not in ConanCenter: the recipe lives in recipes/ and the build backend exports it
+        # Not in ConanCenter: the recipe lives in recipes/
         self.requires("cmark-gfm/0.29.0.gfm.13")
         self.requires("nanobind/3.1.0")
 

@@ -4,18 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>$title</title>
-<base href="$base">
-<script>
-// The theme starts as generated, unless the toggle saved another one. "auto" is resolved to the
-// system setting here and again whenever that changes, so the rest of the page only sees light or dark.
+<script nonce="$nonce">
+// The theme the toggle saved, or "auto", which is resolved to the system setting here and again whenever that
+// changes, so the rest of the page only sees light or dark.
 {
   const html = document.documentElement;
   const system = matchMedia("(prefers-color-scheme: dark)");
   let choice = html.dataset.theme;
-  try {
-    const saved = localStorage.getItem("snoopdoc-theme");
-    if (["auto", "light", "dark"].includes(saved)) choice = saved;
-  } catch {}  // storage blocked: keep the generated theme
 
   const apply = () => {
     html.dataset.theme = choice === "auto" ? (system.matches ? "dark" : "light") : choice;
@@ -26,7 +21,7 @@
   document.addEventListener("click", (event) => {
     if (!event.target.closest(".snoopdoc-theme")) return;
     choice = html.dataset.theme === "dark" ? "light" : "dark";
-    try { localStorage.setItem("snoopdoc-theme", choice); } catch {}
+    fetch("/__snoopdoc/theme?set=" + choice).catch(() => {});
     apply();
   });
 }
@@ -272,15 +267,17 @@ nav.snoopdoc-outline { display: none; }
 $nav
 $body
 </article>
+$committed
 </div>
-<script>
-// Changes between reloads, for pages of one file: a block that is new or different from the last time this tab showed
-// the page gets tinted as it comes into view. List items count as blocks of their own, Mermaid diagrams don't count.
-// Runs first, as the scripts below rewrite the DOM it fingerprints.
+<script nonce="$nonce">
+// Changes, for pages of one file: a block that is new or different from the last time this tab showed the page, or
+// from the last commit the first time, gets tinted as it comes into view. List items count as blocks of their own,
+// Mermaid diagrams don't count. Runs first, as the scripts below rewrite the DOM it fingerprints.
 if (document.querySelector(".snoopdoc-path").dataset.path) {
-  const blocks = [...document.querySelector(".markdown-body").children]
+  const blocksOf = (parent) => [...parent.children]
     .filter((block) => !block.matches(".snoopdoc-nav, pre:has(> code.language-mermaid)"))
     .flatMap((block) => (block.matches("ul, ol") ? [...block.children] : [block]));
+  const blocks = blocksOf(document.querySelector(".markdown-body"));
   const fingerprint = (text) => {
     let hash = 2166136261;  // FNV-1a
     for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
@@ -293,6 +290,8 @@ if (document.querySelector(".snoopdoc-path").dataset.path) {
     before = JSON.parse(sessionStorage.getItem(key));
     sessionStorage.setItem(key, JSON.stringify(prints));
   } catch {}  // storage blocked: nothing to compare with
+  const committed = document.getElementById("snoopdoc-committed");
+  if (!before && committed) before = blocksOf(committed.content).map((block) => fingerprint(block.outerHTML));
 
   // Counted, so a block repeated one more time than before also shows
   const left = new Map();
@@ -332,7 +331,7 @@ if (document.querySelector(".snoopdoc-path").dataset.path) {
   addEventListener("scroll", update, { passive: true });
 }
 </script>
-<script>
+<script nonce="$nonce">
 // cmark-gfm leaves headings without ids, give them GitHub-style ones so #section links work
 const seen = {};
 for (const heading of document.querySelectorAll("h1, h2, h3, h4, h5, h6")) {
@@ -340,10 +339,9 @@ for (const heading of document.querySelectorAll("h1, h2, h3, h4, h5, h6")) {
   const count = seen[slug] = slug in seen ? seen[slug] + 1 : 0;
   heading.id ||= count ? slug + "-" + count : slug;
 
-  // A link to the heading. Absolute, as <base> would point a bare #id at the Markdown folder
   const anchor = document.createElement("a");
   anchor.className = "snoopdoc-anchor";
-  anchor.href = location.href.split("#")[0] + "#" + encodeURIComponent(heading.id);
+  anchor.href = "#" + encodeURIComponent(heading.id);
   anchor.setAttribute("aria-label", "Link to this section");
   anchor.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 9.5l3-3M7 4.5l1-1a2.83 2.83 0 0 1 4 4l-1 1M9 11.5l-1 1a2.83 2.83 0 0 1-4-4l1-1"/></svg>';
   heading.prepend(anchor);
@@ -417,16 +415,8 @@ for (const heading of document.querySelectorAll("h1, h2, h3, h4, h5, h6")) {
     update();
   }
 }
-
-// <base> resolves #anchors against the Markdown folder, so scroll within this page instead
-document.addEventListener("click", (event) => {
-  const link = event.target.closest('a[href^="#"]');
-  if (!link) return;
-  event.preventDefault();
-  document.getElementById(decodeURIComponent(link.getAttribute("href").slice(1)))?.scrollIntoView();
-});
 </script>
-<script>
+<script nonce="$nonce">
 // A copy button and the language name on every code block, except the Mermaid ones that become diagrams
 {
   const icons =
@@ -454,22 +444,6 @@ document.addEventListener("click", (event) => {
     }
   }
 
-  const copy = async (text) => {
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch {
-      // No async clipboard here, e.g. a page opened from disk in some browsers
-      const field = document.createElement("textarea");
-      field.value = text;
-      field.style.position = "fixed";
-      document.body.append(field);
-      field.select();
-      const copied = document.execCommand("copy");
-      field.remove();
-      if (!copied) throw new Error("copy failed");
-    }
-  };
-
   // The copy path button at the top shares the click handling
   document.addEventListener("click", async (event) => {
     const button = event.target.closest(".snoopdoc-copy, .snoopdoc-path");
@@ -480,13 +454,13 @@ document.addEventListener("click", (event) => {
       text = button.previousElementSibling.textContent;
       if (text.endsWith("\n")) text = text.slice(0, -1);
     }
-    try { await copy(text); } catch { return; }
+    try { await navigator.clipboard.writeText(text); } catch { return; }
     button.dataset.copied = "";
     setTimeout(() => delete button.dataset.copied, 1500);
   });
 }
 </script>
-<script>
+<script nonce="$nonce">
 // Highlighting and Mermaid come from a CDN, only for pages that use them.
 // Offline, code blocks stay plain and diagrams stay as their source.
 {

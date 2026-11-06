@@ -1,26 +1,21 @@
-"""Turning Markdown files, and folders of them, into standalone HTML pages."""
+"""Turning Markdown into HTML pages, and finding the Markdown files of a project."""
 
 import hashlib
 import html
 import os
 import re
-import shutil
 import subprocess
-import tempfile
 import textwrap
 from pathlib import Path
 from string import Template
 from typing import Callable, Dict, List, Optional
-from urllib.parse import unquote, urlsplit
 
 from ._core import to_html
 
 TEMPLATE = Template(Path(__file__).with_name("template.html").read_text(encoding="utf-8"))
-THEMES = ("auto", "light", "dark")
 MARKDOWN_SUFFIXES = (".md", ".markdown")
 # Skipped when there is no git to ask about ignored files, on top of hidden folders
 SKIP_DIRS = {"node_modules", "__pycache__", "build", "dist", "site-packages"}
-HREF = re.compile(r'href="([^"]*)"')
 HEADING = re.compile(r"<h([1-6])[^>]*>(.*?)</h\1>", re.DOTALL)
 # YAML front matter: a block at the very top between a --- line and a --- or ... line
 FRONT_MATTER = re.compile(r"\A﻿?---[ \t]*\r?\n(.*?)^(?:---|\.\.\.)[ \t]*\r?$\n?", re.DOTALL | re.MULTILINE)
@@ -98,20 +93,23 @@ def digest(path: Path) -> str:
     return hashlib.sha1(str(path).encode()).hexdigest()[:10]
 
 
-def page(title: str, base: str, theme: str, body: str, nav: str = "", live: str = "", source: str = "") -> str:
-    """A standalone HTML page around a rendered ``body``, with relative URLs resolving against ``base``.
+def page(title: str, body: str, nav: str = "", live: str = "", source: str = "", theme: str = "auto",
+         nonce: str = "", committed: str = "") -> str:
+    """An HTML page around a rendered ``body``, whose scripts carry ``nonce``.
 
     ``source`` is the Markdown file the page shows, for its copy path button. Index pages leave it empty.
+    ``committed`` is the rendered body of that file as of the last commit, when it has changed since.
     """
     return TEMPLATE.substitute(
         title=html.escape(title),
-        base=html.escape(base),
         theme=theme,
+        nonce=nonce,
         nav=nav,
         body=body,
         live=live,
         source=html.escape(source),
         source_name=html.escape(Path(source).name),
+        committed=f'<template id="snoopdoc-committed">\n{committed}</template>' if committed else "",
     )
 
 
@@ -119,17 +117,6 @@ def nav_bar(index_url: str, label: str, relative: str) -> str:
     """The line on top of a page that leads back to the index it belongs to."""
     return (f'<nav class="snoopdoc-nav"><a href="{html.escape(index_url)}">{html.escape(label)}</a>'
             f" / {html.escape(relative)}</nav>")
-
-
-def render(source: Path, theme: str = "auto", output: Optional[Path] = None) -> Path:
-    """Convert ``source`` to a standalone HTML file, in the temp dir unless ``output`` is given."""
-    # Keyed by the full path too, so two README.md in different projects don't overwrite each other
-    output = output or Path(tempfile.gettempdir()) / f"snoopdoc-{digest(source)}-{source.stem}.html"
-    body = markdown_to_html(source.read_text(encoding="utf-8"))
-    # <base> makes relative links and images resolve against the Markdown file's folder
-    output.write_text(page(source.name, f"{source.parent.as_uri()}/", theme, body, source=str(source)),
-                      encoding="utf-8")
-    return output
 
 
 def project_root(path: Path) -> Path:
@@ -141,6 +128,15 @@ def project_root(path: Path) -> Path:
         return Path(top).resolve()
     except (OSError, subprocess.CalledProcessError):
         return folder
+
+
+def committed(source: Path) -> Optional[str]:
+    """``source`` as of the last commit, or None when it is in none."""
+    try:
+        return subprocess.run(["git", "show", f"HEAD:./{source.name}"], cwd=source.parent, capture_output=True,
+                              encoding="utf-8", errors="replace", check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return None
 
 
 def find_markdown(root: Path) -> List[Path]:
@@ -164,21 +160,6 @@ def first_heading(body: str) -> str:
     """Plain text of the first heading in a rendered page, or "" when it has none."""
     match = HEADING.search(body)
     return html.unescape(re.sub(r"<[^>]+>", "", match.group(2))).strip() if match else ""
-
-
-def link_pages(body: str, folder: Path, targets: Dict[Path, Path]) -> str:
-    """Point relative links whose target is in ``targets`` at the rendered page for it."""
-    def replace(match):
-        target, _, fragment = html.unescape(match.group(1)).partition("#")
-        if not target or target.startswith("/") or urlsplit(target).scheme:
-            return match.group(0)
-        rendered = targets.get((folder / unquote(target)).resolve())
-        if rendered is None:
-            return match.group(0)
-        url = rendered.as_uri() + (f"#{fragment}" if fragment else "")
-        return f'href="{html.escape(url)}"'
-
-    return HREF.sub(replace, body)
 
 
 def index_body(root: Path, titles: Dict[Path, str], url_for: Callable[[Path], str]) -> str:
@@ -209,35 +190,3 @@ def index_body(root: Path, titles: Dict[Path, str], url_for: Callable[[Path], st
     count = f"{len(titles)} Markdown file{'s' if len(titles) != 1 else ''}"
     return f"<h1>{html.escape(root.name)}</h1>\n<p>{count}</p>\n{entries(tree)}"
 
-
-def render_index(root: Path, theme: str = "auto") -> Optional[Path]:
-    """Render every Markdown file under ``root`` plus an index of them, and return the index path."""
-    sources = find_markdown(root)
-    if not sources:
-        return None
-    output = Path(tempfile.gettempdir()) / f"snoopdoc-index-{digest(root)}"
-    # Start clean so pages of files deleted since the last run don't linger
-    shutil.rmtree(output, ignore_errors=True)
-    index = output / "index.html"
-    pages = {source: output / source.relative_to(root).with_suffix(".html") for source in sources}
-    # Links to a folder open its README, as on GitHub
-    targets = dict(pages)
-    for source, rendered in pages.items():
-        if source.stem.lower() == "readme":
-            targets.setdefault(source.parent, rendered)
-
-    titles = {}
-    for source, rendered in pages.items():
-        relative = source.relative_to(root).as_posix()
-        # One file with a bad encoding should not take the whole index down
-        body = markdown_to_html(source.read_text(encoding="utf-8", errors="replace"))
-        titles[source] = first_heading(body)
-        rendered.parent.mkdir(parents=True, exist_ok=True)
-        rendered.write_text(page(relative, f"{source.parent.as_uri()}/", theme,
-                                 link_pages(body, source.parent, targets), nav_bar(index.as_uri(), root.name, relative),
-                                 source=str(source)),
-                            encoding="utf-8")
-
-    body = index_body(root, titles, lambda source: pages[source].as_uri())
-    index.write_text(page(root.name, f"{root.as_uri()}/", theme, body), encoding="utf-8")
-    return index

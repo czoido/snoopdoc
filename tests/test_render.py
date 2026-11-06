@@ -54,10 +54,10 @@ def test_not_alert(markdown):
 
 def test_page_copies_escaped_path():
     # Also fails if a stray $ in the template breaks string.Template
-    html = page("t", "file:///docs/", "auto", "<p>b</p>", source="/docs/it's & more.md")
+    html = page("t", "<p>b</p>", source="/docs/it's & more.md")
     assert 'data-path="/docs/it&#x27;s &amp; more.md"' in html
     assert "<span>it&#x27;s &amp; more.md</span>" in html
 
 
 def test_index_page_has_no_path():
-    assert 'data-path=""' in page("t", "file:///docs/", "auto", "<p>b</p>")
+    assert 'data-path=""' in page("t", "<p>b</p>")

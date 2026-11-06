@@ -7,15 +7,13 @@ from pathlib import Path
 
 from .recent import remember
 from .render import MARKDOWN_SUFFIXES, project_root
-from .server import find_server, request_open, start_server
+from .server import IDLE_TIMEOUT, find_server, request_open, start_server
 
 # Claude Code's own notes (memory, transcripts) are not worth a browser tab
 IGNORED = [(Path.home() / ".claude" / "projects").resolve()]
-# Servers the hook starts exit after this long without an open page
-IDLE_TIMEOUT = 600
 
 
-def run_hook(theme: str) -> int:
+def run_hook() -> int:
     """Handle one PostToolUse event read from stdin.
 
     Always succeeds: a problem in the viewer must never get in the way of the agent.
@@ -31,9 +29,9 @@ def run_hook(theme: str) -> int:
             return 0
         remember(path)
         root = project_root(path)
-        url = find_server(root) or start_server(root, theme, IDLE_TIMEOUT)
+        url = find_server(root) or start_server(root, IDLE_TIMEOUT)
         if url:
-            request_open(url, path, force=False)
+            request_open(url, path)
     except Exception:  # noqa: BLE001, see the docstring
         pass
     return 0

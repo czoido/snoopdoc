@@ -195,11 +195,11 @@ class Server(ThreadingHTTPServer):
                     live=self.live_script(source, version, nonce), source=str(source), theme=saved_theme(),
                     nonce=nonce, committed=markdown_to_html(before) if before not in (None, text) else "")
 
-    def index_page(self, folder: Path, nonce: str) -> str:
+    def index_page(self, folder: Path, nonce: str, by_date: bool = True) -> str:
         version = self.version(folder)
         titles = {source: self.title(source) for source in self.markdown_files(folder)}
         nav = "" if folder == self.root else nav_bar("/", self.root.name, folder.relative_to(self.root).as_posix() + "/")
-        return page(folder.name, index_body(folder, titles, self.url_for), nav=nav,
+        return page(folder.name, index_body(folder, titles, self.url_for, by_date), nav=nav,
                     live=self.live_script(folder, version, nonce), theme=saved_theme(), nonce=nonce)
 
     def recent_page(self, hours: float, nonce: str) -> str:
@@ -268,7 +268,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.redirect(url.path + "/")
             # A folder shows its README as on GitHub, except the root, which is the viewer's home
             readme = find_readme(target) if target != server.root else None
-            html = server.doc_page(readme, nonce) if readme else server.index_page(target, nonce)
+            by_date = query.get("sort") != "name"
+            html = server.doc_page(readme, nonce) if readme else server.index_page(target, nonce, by_date)
             return self.send(html, "text/html", policy)
         if target.suffix.lower() in MARKDOWN_SUFFIXES:
             return self.send(server.doc_page(target, nonce), "text/html", policy)

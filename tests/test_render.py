@@ -1,8 +1,10 @@
 """What snoopdoc adds on top of cmark-gfm. They need the compiled parser, see the README for how to run them."""
 
+import os
+
 import pytest
 
-from snoopdoc.render import markdown_to_html, page
+from snoopdoc.render import index_body, markdown_to_html, page
 
 
 @pytest.mark.parametrize("markdown, expected", [
@@ -61,3 +63,27 @@ def test_page_copies_escaped_path():
 
 def test_index_page_has_no_path():
     assert 'data-path=""' in page("t", "<p>b</p>")
+
+
+def test_index_newest_first(tmp_path):
+    # A folder sorts by its newest file, after the files beside it
+    sources = []
+    for name, mtime in [("a.md", 1), ("b.md", 3), ("x/c.md", 2), ("y/d.md", 4)]:
+        source = tmp_path / name
+        source.parent.mkdir(exist_ok=True)
+        source.write_text("")
+        os.utime(source, (mtime, mtime))
+        sources.append(source)
+    assert index_body(tmp_path, dict.fromkeys(sources, ""), lambda source: source.name) == f"""\
+<h1>{tmp_path.name}</h1>
+<p>4 Markdown files, newest first · <a href="?sort=name">sort by name</a></p>
+<ul>
+<li><a href="b.md">b.md</a></li>
+<li><a href="a.md">a.md</a></li>
+<li><details open><summary>y/</summary><ul>
+<li><a href="d.md">d.md</a></li>
+</ul></details></li>
+<li><details open><summary>x/</summary><ul>
+<li><a href="c.md">c.md</a></li>
+</ul></details></li>
+</ul>"""

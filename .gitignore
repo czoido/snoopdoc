@@ -6,12 +6,6 @@ __pycache__/
 .pytest_cache/
 dist/
 
-# Builds of the extension
-build/
-*.so
-*.pyd
-CMakeUserPresets.json
-
 # Local tool state
 .boost/
 .DS_Store

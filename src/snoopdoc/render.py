@@ -10,7 +10,14 @@ from pathlib import Path
 from string import Template
 from typing import Callable, Dict, List, Optional
 
-from ._core import to_html
+import cmarkgfm
+
+# The extensions github.com enables. github_flavored_markdown_to_html would add CMARK_OPT_GITHUB_PRE_LANG,
+# which drops the language-* class the page uses for highlighting and Mermaid.
+EXTENSIONS = ["table", "strikethrough", "autolink", "tagfilter", "tasklist"]
+# Raw HTML is kept because the input is a local file the user chose to open.
+# tagfilter still neutralizes <script>, <iframe> and the like, as GitHub does.
+OPTIONS = cmarkgfm.Options.CMARK_OPT_UNSAFE | cmarkgfm.Options.CMARK_OPT_FOOTNOTES
 
 TEMPLATE = Template(Path(__file__).with_name("template.html").read_text(encoding="utf-8"))
 MARKDOWN_SUFFIXES = (".md", ".markdown")
@@ -85,7 +92,7 @@ def markdown_to_html(text: str) -> str:
     match = FRONT_MATTER.match(text)
     if match:
         table, text = front_matter_table(match.group(1)), text[match.end():]
-    return table + ALERT.sub(alert_title, to_html(text))
+    return table + ALERT.sub(alert_title, cmarkgfm.markdown_to_html_with_extensions(text, OPTIONS, EXTENSIONS))
 
 
 def digest(path: Path) -> str:

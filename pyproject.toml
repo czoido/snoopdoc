@@ -1,6 +1,6 @@
 [build-system]
-requires = ["conan-py-build>=0.7.0"]
-build-backend = "conan_py_build.build"
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
 
 [project]
 name = "snoopdoc"
@@ -9,13 +9,12 @@ description = "Snoop on the Markdown your coding agent writes, rendered like Git
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
-# nanobind 3 needs 3.10
 requires-python = ">=3.10"
+dependencies = ["cmarkgfm>=2025.10.22"]
 keywords = ["markdown", "viewer", "gfm", "live-reload", "claude-code", "agents"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Environment :: Console",
-    "Programming Language :: C++",
     "Programming Language :: Python :: 3",
     "Topic :: Text Processing :: Markup :: Markdown",
 ]
@@ -24,20 +23,3 @@ classifiers = [
 snoop = "snoopdoc.cli:main"
 # Same command under the package name, for systems where "snoop" is taken
 snoopdoc = "snoopdoc.cli:main"
-
-[tool.conan-py-build]
-local-recipes = ["recipes/cmark-gfm/all"]
-extra-arguments = ["-s=compiler.cppstd=17"]
-
-# Release wheels, built by .github/workflows/release.yml
-[tool.cibuildwheel]
-# Every CPython from requires-python on. Left out: free-threaded builds, as the module doesn't declare support
-# for them, musl and 32-bit platforms. Those users build from the sdist.
-skip = ["*t-*", "*-musllinux*", "*-manylinux_i686", "*-win32"]
-test-requires = ["pytest"]
-test-command = "pytest -p no:cacheprovider {project}/tests"
-
-[tool.cibuildwheel.macos]
-# The profiles in profiles/ build for the same target
-environment = { MACOSX_DEPLOYMENT_TARGET = "11.0" }
-repair-wheel-command = "MACOSX_DEPLOYMENT_TARGET=11.0 delocate-wheel --require-archs {delocate_archs} -w {dest_dir} -v {wheel}"

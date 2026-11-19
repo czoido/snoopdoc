@@ -1,4 +1,4 @@
-"""What snoopdoc adds on top of cmark-gfm. They need the compiled parser, see the README for how to run them."""
+"""What snoopdoc adds on top of cmark-gfm."""
 
 import os
 

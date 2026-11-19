@@ -33,8 +33,7 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
 
-      # Wheel built from the sdist, which checks that the sdist has all it needs.
-      # Conan comes with the build backend and compiles cmark-gfm from source.
+      # Wheel built from the sdist, which checks that the sdist has all it needs
       - name: Build
         run: uv build
 

@@ -8,7 +8,7 @@ import subprocess
 import textwrap
 from pathlib import Path
 from string import Template
-from typing import Callable, Dict, List, Optional
+from typing import Callable, Dict, List, Optional, Tuple
 
 import cmarkgfm
 
@@ -28,6 +28,8 @@ HEADING = re.compile(r"<h([1-6])[^>]*>(.*?)</h\1>", re.DOTALL)
 FRONT_MATTER = re.compile(r"\A﻿?---[ \t]*\r?\n(.*?)^(?:---|\.\.\.)[ \t]*\r?$\n?", re.DOTALL | re.MULTILINE)
 # A top-level "key: value" line in it
 YAML_KEY = re.compile(r"([^\s#-][^:]*?):(?:[ \t]+(.*?))?[ \t]*$")
+# A task list item in cmark-gfm's HTML with source positions, which give the line and column of its marker
+TASK_ITEM = re.compile(r'<li data-sourcepos="(\d+):(\d+)-[^"]*"><input type="checkbox"')
 # A blockquote whose first line is only a GitHub alert marker, alone in its paragraph or followed by text
 ALERT = re.compile(r"<blockquote>\n<p>\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*(</p>\n|\n)", re.IGNORECASE)
 ALERT_ICONS = {
@@ -93,6 +95,14 @@ def markdown_to_html(text: str) -> str:
     if match:
         table, text = front_matter_table(match.group(1)), text[match.end():]
     return table + ALERT.sub(alert_title, cmarkgfm.markdown_to_html_with_extensions(text, OPTIONS, EXTENSIONS))
+
+
+def task_positions(text: str) -> List[Tuple[int, int]]:
+    """Line and column, from 1, of the marker of each task list item in ``text``, in the order of their checkboxes."""
+    # Front matter gives way to as many blank lines, so the lines after it keep their numbers
+    text = FRONT_MATTER.sub(lambda match: "\n" * match.group(0).count("\n"), text)
+    body = cmarkgfm.markdown_to_html_with_extensions(text, OPTIONS | cmarkgfm.Options.CMARK_OPT_SOURCEPOS, EXTENSIONS)
+    return [(int(line), int(column)) for line, column in TASK_ITEM.findall(body)]
 
 
 def digest(path: Path) -> str:

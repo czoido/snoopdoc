@@ -4,6 +4,7 @@ import hashlib
 import json
 import mimetypes
 import os
+import re
 import secrets
 import signal
 import subprocess
@@ -21,7 +22,7 @@ from urllib.request import urlopen
 
 from .recent import LOG, logged, recent_body, recent_files
 from .render import (MARKDOWN_SUFFIXES, committed, digest, find_markdown, first_heading, index_body,
-                     markdown_to_html, nav_bar, page, project_root)
+                     markdown_to_html, nav_bar, page, project_root, task_positions)
 
 POLL_SECONDS = 1
 # A page counts as open while it polled within this many seconds
@@ -33,6 +34,8 @@ IDLE_TIMEOUT = 600
 LIST_SECONDS = 5
 # The theme picked with the toggle, for the pages of every server
 THEME = LOG.with_name("theme")
+# The list marker of a task list item and its box, with the character inside the box as group 1
+TASK_MARKER = re.compile(rb"(?:[-+*]|\d+[.)])[ \t]+\[([ xX])\]")
 
 
 def state_file(root: Path) -> Path:
@@ -94,6 +97,24 @@ def stamp(path: Path) -> str:
         return f"{stat.st_mtime_ns}-{stat.st_size}"
     except OSError:
         return "missing"
+
+
+def check_task(source: Path, index: int, checked: bool) -> bool:
+    """Tick or clear the box of task list item ``index`` in ``source``, or return False when there is none."""
+    data = source.read_bytes()
+    positions = task_positions(data.decode("utf-8", errors="replace"))
+    if index >= len(positions):
+        return False
+    line, column = positions[index]
+    # Split as cmark-gfm counts lines
+    lines = data.splitlines(keepends=True)
+    marker = TASK_MARKER.search(lines[line - 1], column - 1)
+    if not marker:
+        return False
+    box = marker.start(1)
+    lines[line - 1] = lines[line - 1][:box] + (b"x" if checked else b" ") + lines[line - 1][box + 1:]
+    source.write_bytes(b"".join(lines))
+    return True
 
 
 class Server(ThreadingHTTPServer):
@@ -162,7 +183,8 @@ class Server(ThreadingHTTPServer):
         return True
 
     def live_script(self, watched: Path, version: str, nonce: str) -> str:
-        """Script that reloads the page once the server reports a version of ``watched`` other than ``version``."""
+        """Script that reloads the page once the server reports a version of ``watched`` other than ``version``,
+        and saves the task list boxes ticked in it to the file."""
         return (
             f'<script nonce="{nonce}">\n'
             "// Reload as soon as what this page shows changes on disk\n"
@@ -175,6 +197,20 @@ class Server(ThreadingHTTPServer):
             "      if (response.ok && (await response.text()) !== shown) location.reload();\n"
             "    } catch {}  // the viewer stopped: keep the page as it is\n"
             f"  }}, {POLL_SECONDS * 1000});\n"
+            "\n"
+            "  // The server refuses a box when the file changed since this version, and the reload shows the file\n"
+            '  document.querySelectorAll(".markdown-body li > input[type=checkbox]:first-child").forEach((box, index) => {\n'
+            "    box.disabled = false;\n"
+            '    box.addEventListener("change", async () => {\n'
+            "      const query = new URLSearchParams({ path: watched, version: shown, index, checked: +box.checked });\n"
+            "      try {\n"
+            '        await fetch("/__snoopdoc/task?" + query, { method: "POST" });\n'
+            "        location.reload();\n"
+            "      } catch {\n"
+            "        box.checked = !box.checked;\n"
+            "      }\n"
+            "    });\n"
+            "  });\n"
             "}\n"
             "</script>"
         )
@@ -222,6 +258,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(HTTPStatus.FORBIDDEN)
         server.last_request = time.monotonic()
         url = urlsplit(self.path)
+        # Saving a task list box is the only write to the project, and the only POST
+        if (self.command == "POST") != (url.path == "/__snoopdoc/task"):
+            return self.send_error(HTTPStatus.METHOD_NOT_ALLOWED)
         query = {key: values[0] for key, values in parse_qs(url.query).items()}
         # Only the scripts of snoopdoc's own pages run, not those in the Markdown
         nonce = secrets.token_urlsafe(16)
@@ -246,13 +285,18 @@ class Handler(BaseHTTPRequestHandler):
             if other:
                 webbrowser.open(other + url_path(root, path))
             return self.no_content()
-        if url.path in ("/__snoopdoc/version", "/__snoopdoc/open"):
+        if url.path in ("/__snoopdoc/version", "/__snoopdoc/open", "/__snoopdoc/task"):
             path = server.inside(Path(query["path"])) if "path" in query else None
             if path is None:
                 return self.send_error(HTTPStatus.NOT_FOUND)
             if url.path == "/__snoopdoc/version":
                 server.last_poll[path] = time.monotonic()
                 return self.send(server.version(path), "text/plain")
+            if url.path == "/__snoopdoc/task":
+                saved = (path.suffix.lower() in MARKDOWN_SUFFIXES and server.version(path) == query.get("version")
+                         and query.get("index", "").isdigit()
+                         and check_task(path, int(query["index"]), query.get("checked") == "1"))
+                return self.no_content() if saved else self.send_error(HTTPStatus.CONFLICT)
             return self.send(json.dumps({"opened": server.open_page(path)}), "application/json")
 
         target = server.inside(server.root / unquote(url.path).lstrip("/"))
@@ -267,6 +311,8 @@ class Handler(BaseHTTPRequestHandler):
         # Other files run no scripts either, such as an HTML file a page links to
         return self.send(target.read_bytes(), mimetypes.guess_type(target.name)[0] or "application/octet-stream",
                          "sandbox")
+
+    do_POST = do_GET
 
     def send(self, content, content_type: str, policy: Optional[str] = None):
         if isinstance(content, str):

@@ -76,10 +76,10 @@ def test_index_newest_first(tmp_path):
 <ul>
 <li><a href="b.md">b.md</a></li>
 <li><a href="a.md">a.md</a></li>
-<li><details open><summary>y/</summary><ul>
+<li><details open><summary><a href="y">y/</a></summary><ul>
 <li><a href="d.md">d.md</a></li>
 </ul></details></li>
-<li><details open><summary>x/</summary><ul>
+<li><details open><summary><a href="x">x/</a></summary><ul>
 <li><a href="c.md">c.md</a></li>
 </ul></details></li>
 </ul>"""

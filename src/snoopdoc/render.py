@@ -172,7 +172,7 @@ def first_heading(body: str) -> str:
 def index_body(root: Path, titles: Dict[Path, str], url_for: Callable[[Path], str], by_date: bool = True) -> str:
     """Nested lists mirroring the folders under ``root``, with files before subfolders.
 
-    ``titles`` maps each Markdown file to its first heading, ``url_for`` gives the link to its page.
+    ``titles`` maps each Markdown file to its first heading, ``url_for`` gives the link to the page of a file or folder.
     Entries go newest first, a folder counting as new as its newest file, or by name unless ``by_date``.
     """
     tree = {}
@@ -186,7 +186,7 @@ def index_body(root: Path, titles: Dict[Path, str], url_for: Callable[[Path], st
     def newest(child):
         return mtimes[child] if isinstance(child, Path) else max(map(newest, child.values()))
 
-    def entries(node):
+    def entries(node, folder):
         key = (lambda name: -newest(node[name])) if by_date else str.lower
         files = sorted((name for name, child in node.items() if isinstance(child, Path)), key=key)
         folders = sorted((name for name, child in node.items() if isinstance(child, dict)), key=key)
@@ -196,12 +196,13 @@ def index_body(root: Path, titles: Dict[Path, str], url_for: Callable[[Path], st
             title = f' <span class="snoopdoc-title">{html.escape(titles[source])}</span>' if titles[source] else ""
             out.append(f'<li><a href="{html.escape(url_for(source))}">{html.escape(name)}</a>{title}</li>')
         for name in folders:
-            out.append(f"<li><details open><summary>{html.escape(name)}/</summary>{entries(node[name])}</details></li>")
+            link = f'<a href="{html.escape(url_for(folder / name))}">{html.escape(name)}/</a>'
+            out.append(f"<li><details open><summary>{link}</summary>{entries(node[name], folder / name)}</details></li>")
         out.append("</ul>")
         return "\n".join(out)
 
     count = f"{len(titles)} Markdown file{'s' if len(titles) != 1 else ''}"
     order = ('newest first · <a href="?sort=name">sort by name</a>' if by_date
              else 'by name · <a href="?sort=date">sort by date</a>')
-    return f"<h1>{html.escape(root.name)}</h1>\n<p>{count}, {order}</p>\n{entries(tree)}"
+    return f"<h1>{html.escape(root.name)}</h1>\n<p>{count}, {order}</p>\n{entries(tree, root)}"
 

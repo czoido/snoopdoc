@@ -120,10 +120,14 @@ def page(title: str, body: str, nav: str = "", live: str = "", source: str = "",
     )
 
 
-def nav_bar(index_url: str, label: str, relative: str) -> str:
-    """The line on top of a page that leads back to the index it belongs to."""
-    return (f'<nav class="snoopdoc-nav"><a href="{html.escape(index_url)}">{html.escape(label)}</a>'
-            f" / {html.escape(relative)}</nav>")
+def nav_bar(root: Path, path: Path, url_for: Callable[[Path], str]) -> str:
+    """The line on top of the page for ``path``, with a link to each folder from ``root`` down to it."""
+    folder, links = root, [f'<a href="{html.escape(url_for(root))}">{html.escape(root.name)}</a>']
+    for part in path.relative_to(root).parts[:-1]:
+        folder = folder / part
+        links.append(f'<a href="{html.escape(url_for(folder))}">{html.escape(part)}</a>')
+    name = path.name + ("/" if path.is_dir() else "")
+    return f'<nav class="snoopdoc-nav">{" / ".join(links)} / {html.escape(name)}</nav>'
 
 
 def project_root(path: Path) -> Path:

@@ -96,12 +96,6 @@ def stamp(path: Path) -> str:
         return "missing"
 
 
-def find_readme(folder: Path) -> Optional[Path]:
-    return next((child for child in sorted(folder.iterdir())
-                 if child.is_file() and child.stem.lower() == "readme"
-                 and child.suffix.lower() in MARKDOWN_SUFFIXES), None)
-
-
 class Server(ThreadingHTTPServer):
     daemon_threads = True
 
@@ -191,14 +185,14 @@ class Server(ThreadingHTTPServer):
         relative = source.relative_to(self.root).as_posix()
         text = source.read_text(encoding="utf-8", errors="replace")
         before = committed(source)
-        return page(relative, markdown_to_html(text), nav=nav_bar("/", self.root.name, relative),
+        return page(relative, markdown_to_html(text), nav=nav_bar(self.root, source, self.url_for),
                     live=self.live_script(source, version, nonce), source=str(source), theme=saved_theme(),
                     nonce=nonce, committed=markdown_to_html(before) if before not in (None, text) else "")
 
     def index_page(self, folder: Path, nonce: str, by_date: bool = True) -> str:
         version = self.version(folder)
         titles = {source: self.title(source) for source in self.markdown_files(folder)}
-        nav = "" if folder == self.root else nav_bar("/", self.root.name, folder.relative_to(self.root).as_posix() + "/")
+        nav = "" if folder == self.root else nav_bar(self.root, folder, self.url_for)
         return page(folder.name, index_body(folder, titles, self.url_for, by_date), nav=nav,
                     live=self.live_script(folder, version, nonce), source=str(folder), theme=saved_theme(),
                     nonce=nonce)
@@ -267,11 +261,7 @@ class Handler(BaseHTTPRequestHandler):
         if target.is_dir():
             if not url.path.endswith("/"):
                 return self.redirect(url.path + "/")
-            # A folder shows its README as on GitHub, except the root, which is the viewer's home
-            readme = find_readme(target) if target != server.root else None
-            by_date = query.get("sort") != "name"
-            html = server.doc_page(readme, nonce) if readme else server.index_page(target, nonce, by_date)
-            return self.send(html, "text/html", policy)
+            return self.send(server.index_page(target, nonce, query.get("sort") != "name"), "text/html", policy)
         if target.suffix.lower() in MARKDOWN_SUFFIXES:
             return self.send(server.doc_page(target, nonce), "text/html", policy)
         # Other files run no scripts either, such as an HTML file a page links to

@@ -4,7 +4,7 @@ import os
 
 import pytest
 
-from snoopdoc.render import index_body, markdown_to_html, page
+from snoopdoc.render import index_body, markdown_to_html, nav_bar, page
 
 
 @pytest.mark.parametrize("markdown, expected", [
@@ -83,3 +83,12 @@ def test_index_newest_first(tmp_path):
 <li><a href="c.md">c.md</a></li>
 </ul></details></li>
 </ul>"""
+
+
+def test_nav_links_each_folder(tmp_path):
+    source = tmp_path / "a" / "b" / "c.md"
+    source.parent.mkdir(parents=True)
+    source.write_text("")
+    assert nav_bar(tmp_path, source, lambda path: path.name + "/") == (
+        f'<nav class="snoopdoc-nav"><a href="{tmp_path.name}/">{tmp_path.name}</a>'
+        ' / <a href="a/">a</a> / <a href="b/">b</a> / c.md</nav>')

@@ -34,6 +34,11 @@ def test_only_page_scripts_run(server):
     assert '<img src="x" onerror="alert(1)">' in html
 
 
+def test_index_copies_folder_path(server):
+    with get(server, "/") as response:
+        assert f'data-path="{server.root}"' in response.read().decode()
+
+
 def test_other_files_are_sandboxed(server):
     with get(server, "/page.html") as response:
         assert response.headers["Content-Security-Policy"] == "sandbox"

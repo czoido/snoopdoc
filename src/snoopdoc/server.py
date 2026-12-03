@@ -200,7 +200,8 @@ class Server(ThreadingHTTPServer):
         titles = {source: self.title(source) for source in self.markdown_files(folder)}
         nav = "" if folder == self.root else nav_bar("/", self.root.name, folder.relative_to(self.root).as_posix() + "/")
         return page(folder.name, index_body(folder, titles, self.url_for, by_date), nav=nav,
-                    live=self.live_script(folder, version, nonce), theme=saved_theme(), nonce=nonce)
+                    live=self.live_script(folder, version, nonce), source=str(folder), theme=saved_theme(),
+                    nonce=nonce)
 
     def recent_page(self, hours: float, nonce: str) -> str:
         def url_for(path):

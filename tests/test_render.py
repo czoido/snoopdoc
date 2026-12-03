@@ -61,10 +61,6 @@ def test_page_copies_escaped_path():
     assert "<span>it&#x27;s &amp; more.md</span>" in html
 
 
-def test_index_page_has_no_path():
-    assert 'data-path=""' in page("t", "<p>b</p>")
-
-
 def test_index_newest_first(tmp_path):
     # A folder sorts by its newest file, after the files beside it
     sources = []

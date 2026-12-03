@@ -104,7 +104,7 @@ def page(title: str, body: str, nav: str = "", live: str = "", source: str = "",
          nonce: str = "", committed: str = "") -> str:
     """An HTML page around a rendered ``body``, whose scripts carry ``nonce``.
 
-    ``source`` is the Markdown file the page shows, for its copy path button. Index pages leave it empty.
+    ``source`` is the Markdown file or the folder the page shows, for its copy path button.
     ``committed`` is the rendered body of that file as of the last commit, when it has changed since.
     """
     return TEMPLATE.substitute(

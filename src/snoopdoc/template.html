@@ -273,7 +273,7 @@ $committed
 // Changes, for pages of one file: a block that is new or different from the last time this tab showed the page, or
 // from the last commit the first time, gets tinted as it comes into view. List items count as blocks of their own,
 // Mermaid diagrams don't count. Runs first, as the scripts below rewrite the DOM it fingerprints.
-if (document.querySelector(".snoopdoc-path").dataset.path) {
+if (/\.(md|markdown)$$/i.test(document.querySelector(".snoopdoc-path").dataset.path)) {
   const blocksOf = (parent) => [...parent.children]
     .filter((block) => !block.matches(".snoopdoc-nav, pre:has(> code.language-mermaid)"))
     .flatMap((block) => (block.matches("ul, ol") ? [...block.children] : [block]));

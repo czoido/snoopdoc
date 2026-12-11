@@ -16,10 +16,10 @@
 
 ## Install
 
-You need Python 3.10 or newer. From a clone of this repository:
+You need Python 3.10 or newer.
 
 ```sh
-uv tool install .    # or: pipx install .
+uv tool install snoopdoc    # or: pipx install snoopdoc
 ```
 
 This installs the `snoop` command, plus `snoopdoc` as an alias in case `snoop` clashes with something on your system.

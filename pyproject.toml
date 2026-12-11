@@ -19,6 +19,10 @@ classifiers = [
     "Topic :: Text Processing :: Markup :: Markdown",
 ]
 
+[project.urls]
+Homepage = "https://github.com/czoido/snoopdoc"
+Issues = "https://github.com/czoido/snoopdoc/issues"
+
 [project.scripts]
 snoop = "snoopdoc.cli:main"
 # Same command under the package name, for systems where "snoop" is taken

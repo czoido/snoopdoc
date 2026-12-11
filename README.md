@@ -66,14 +66,9 @@ uv run --with pytest pytest
 
 ## Releasing
 
-Set the new version in `pyproject.toml`, commit, then tag and push:
+Set the new version in `pyproject.toml`, commit and push. Then draft a release on GitHub with a new tag `v` plus that version, such as `v0.2.0`, and publish it.
 
-```sh
-git tag v0.2.0
-git push origin v0.2.0
-```
-
-The tag runs `.github/workflows/release.yml`, which builds the wheel and the sdist, tests the wheel, and publishes both to PyPI. Running the workflow by hand from the Actions tab builds everything without publishing.
+Publishing the release runs `.github/workflows/release.yml`, which checks that the tag matches the version, builds the wheel and the sdist, tests the wheel, and publishes both to PyPI. Running the workflow by hand from the Actions tab builds everything without publishing.
 
 Publishing uses PyPI's trusted publishing, so it needs a one-time setup on PyPI: add a trusted publisher for this repository with workflow `release.yml` and environment `pypi`, and create that environment in the repository settings.
 

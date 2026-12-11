@@ -1,10 +1,10 @@
 name: Release
 
-# A version tag builds the wheel and the sdist and publishes them to PyPI.
-# A manual run builds them only, to check a release before tagging it.
+# Publishing a GitHub release builds the wheel and the sdist and publishes them to PyPI.
+# A manual run builds them only, to check a release before publishing it.
 on:
-  push:
-    tags: ["v*"]
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -19,7 +19,7 @@ jobs:
           persist-credentials: false
 
       - name: Check the tag matches the version
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'release'
         run: |
           version=$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
           if [ "v$version" != "$GITHUB_REF_NAME" ]; then
@@ -40,7 +40,7 @@ jobs:
           path: dist/
 
   publish:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'release'
     needs: [build]
     runs-on: ubuntu-latest
     # Trusted publishing: PyPI accepts this workflow and environment, no token involved

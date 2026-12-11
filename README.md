@@ -4,38 +4,43 @@
 
 *Drop it like it's .md.*
 
-`snoop` renders Markdown the way GitHub does and opens it in your browser. Point it at a file or a folder, or hook it into Claude Code: every Markdown file the agent writes pops up in a tab and reloads while the agent keeps editing it.
+Coding agents write a lot of Markdown: plans, specs, notes and docs. snoopdoc lets you read it while it is being written. Connect it to Claude Code and every Markdown file the agent writes opens in a browser tab, looking as it would on GitHub. The page updates while the agent keeps editing and highlights what changed, so you can follow the agent's work without reading diffs.
 
-- GitHub Flavored Markdown through [cmark-gfm](https://github.com/github/cmark-gfm), GitHub's own parser, by way of the [cmarkgfm](https://github.com/theacodes/cmarkgfm) bindings: tables, task lists, footnotes, strikethrough and autolinks. Alerts (`> [!NOTE]` and the rest) look as they do on GitHub, and YAML front matter shows as a table. HTML in the Markdown renders, but its scripts never run.
-- Syntax highlighting and Mermaid diagrams, loaded from a CDN only by pages that use them.
-- A copy button and the language name on every code block, and a link next to every heading.
-- A button at the top of each page that copies the path of its Markdown file or folder, to paste into a prompt or a terminal.
-- An "On this page" outline for documents with four sections or more, beside the text in wide windows and under the title in narrow ones.
-- A folder becomes an index of its Markdown files that skips what `.gitignore` ignores. Links between files work, and the folders in it and in the line above each page open their own index.
-- Light and dark themes. Pages follow the system setting until you pick one with the toggle at the top of any page.
+You can also open any Markdown file or folder yourself.
 
-## Install
+## Quick start
 
 You need Python 3.10 or newer.
 
 ```sh
 uv tool install snoopdoc    # or: pipx install snoopdoc
+snoop README.md
 ```
 
-This installs the `snoop` command, plus `snoopdoc` as an alias in case `snoop` clashes with something on your system.
+To try it without installing anything: `uvx snoopdoc README.md`.
+
+Then add the [Claude Code hook](#claude-code-hook) to see what your agent writes.
+
+## Features
+
+- **Looks like GitHub.** Tables, task lists, alerts, footnotes, code with syntax highlighting, Mermaid diagrams and front matter display as they do on GitHub.
+- **Follow the changes.** The page updates when the file changes and highlights what is new, with a button to reach changes further down. When you first open a file, it highlights what changed since the last commit.
+- **Tick tasks from the page.** Checking a box in a task list saves it to the file.
+- **Copy the path.** One click copies the path of the file, to paste it into a prompt or a terminal. Code blocks have their own copy button.
+- **Browse a folder.** A folder opens as a list of its Markdown documents, newest first or by name, and links between documents work.
+- **Find recent work.** `snoop --recent` lists the Markdown changed in the last day, including what agents wrote in other projects.
+- **Outline** for long documents, and **light and dark themes**.
 
 ## Usage
 
 ```sh
-snoop README.md          # open one file, the page reloads when it changes
-snoop                    # index every Markdown file under the current folder
-snoop --recent           # Markdown changed here in the last 24 h, plus what agents wrote anywhere
-snoop docs/ --watch      # run the server in the foreground until Ctrl+C
+snoop README.md      # open a file
+snoop                # browse the Markdown in the current folder
+snoop docs/          # browse another folder
+snoop --recent       # see what changed lately, here and in agent sessions
 ```
 
-Pages come from a local server that runs in the background, one per project: the git repository around a file, or the folder you name. It serves the whole project, so links between files work, and it exits 10 minutes after its last page closes. `--no-open` prints the URL of the page instead of opening it.
-
-When a page reloads, the blocks that changed since the tab last showed it light up for a few seconds as they come into view, and a button at the bottom leads to those further down. The first time a tab shows a file, the blocks that changed since the last commit light up instead.
+Run `snoop --help` for the other options. The package also installs `snoopdoc` as an alias of `snoop`, in case `snoop` clashes with another command on your system.
 
 ## Claude Code hook
 
@@ -56,22 +61,22 @@ Add this to `~/.claude/settings.json` to see every Markdown file an agent writes
 
 Use the full path from `which snoop` if Claude Code runs with a minimal `PATH`.
 
-The hook opens each file once, through the same background servers. Later edits reload the tab that is already open, and a tab you close stays closed. The hook skips Claude Code's own notes under `~/.claude/projects`, `SNOOPDOC_HOOK=0` turns it off, and `snoop --recent` lists what it has seen.
+The hook opens each file once. Later edits update the tab that is already open, and a tab you close stays closed. It ignores Claude Code's own notes under `~/.claude/projects`, and `SNOOPDOC_HOOK=0` turns it off.
 
-## Tests
+## How it works
+
+Pages are rendered with [cmark-gfm](https://github.com/github/cmark-gfm), GitHub's own Markdown parser, through the [cmarkgfm](https://github.com/theacodes/cmarkgfm) bindings.
+
+`snoop` starts a small server in the background, one per project, and opens the page in your default browser. The project is the git repository around the file, or the folder you name. The server serves the whole project, so links between files work, and it exits 10 minutes after its last page closes.
+
+The server listens only on 127.0.0.1 and refuses requests addressed to any other host name. HTML in the Markdown renders, but its scripts never run. Syntax highlighting and Mermaid load from a CDN, only on pages that use them.
+
+## Development
 
 ```sh
 uv run --with pytest pytest
 ```
 
-## Releasing
-
-Set the new version in `pyproject.toml`, commit and push. Then draft a release on GitHub with a new tag `v` plus that version, such as `v0.2.0`, and publish it.
-
-Publishing the release runs `.github/workflows/release.yml`, which checks that the tag matches the version, builds the wheel and the sdist, tests the wheel, and publishes both to PyPI. Running the workflow by hand from the Actions tab builds everything without publishing.
-
-Publishing uses PyPI's trusted publishing, so it needs a one-time setup on PyPI: add a trusted publisher for this repository with workflow `release.yml` and environment `pypi`, and create that environment in the repository settings.
-
 ## License
 
-MIT.
+MIT

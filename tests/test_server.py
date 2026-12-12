@@ -301,3 +301,31 @@ def test_live_filter_and_table_refresh(server, viewer, live_files):
     data.write_text("month,total\nJuly,72\n")
     expect(reader.locator("td")).to_have_text(["July", "72"])
     expect(csv.locator(".badge")).to_have_count(0)
+
+
+def test_live_map_preserves_zoom_and_focus_on_updates(server, viewer, live_files):
+    from playwright.sync_api import expect
+
+    viewer.goto(server.url + "/__snoopdoc/live")
+    doc = viewer.locator(".node").filter(has_text="doc.md").locator(".core")
+    expect(doc).to_be_visible()
+    viewer.locator("#plus").click()
+    viewer.mouse.move(380, 240)
+    viewer.mouse.down()
+    viewer.mouse.move(410, 260)
+    viewer.mouse.up()
+    zoom = viewer.locator("#zoom").inner_text()
+    before = doc.bounding_box()
+
+    plan = server.root / "plan.md"
+    plan.write_text("[Doc](doc.md)")
+    recent.remember(plan, "Writer", "aaaa")
+    expect(viewer.locator("#edges [marker-end]")).to_have_count(1)
+    expect(viewer.locator("#zoom")).to_have_text(zoom)
+    assert doc.bounding_box() == pytest.approx(before, abs=1)
+
+    viewer.locator("#search").fill("plan.md")
+    expect(viewer.locator(".node:not(.agent)")).to_be_in_viewport()
+    expect(viewer.locator("#zoom")).to_have_text(zoom)
+    viewer.locator("#fit").click()
+    expect(viewer.locator("#zoom")).not_to_have_text(zoom)

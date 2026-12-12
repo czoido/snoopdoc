@@ -12,11 +12,10 @@ const palette = [
 ];
 const colors = new Map();
 const documents = new Map();
-const nodes = new Map();
+let nodes = new Map();
 const edges = [];
 const unread = new Map();
 let selected = null;
-let graphKey = "";
 let loaded = false;
 
 function element(tag, className, text) {
@@ -445,16 +444,53 @@ function transform() {
   $("#zoom").textContent = Math.round(scale * 100) + "%";
 }
 
-function fit() {
+function fit(rescale = true) {
   if (!nodes.size || !map.clientWidth) return;
   const points = [...nodes.values()];
   const xs = points.map(n => n.x), ys = points.map(n => n.y);
   const x = Math.min(...xs), y = Math.min(...ys);
   const width = Math.max(...xs) - x, height = Math.max(...ys) - y;
-  scale = Math.min(1.15, (map.clientWidth - 28) / (width + 210), Math.max(120, map.clientHeight - 130) / (height + 195));
+  if (rescale) {
+    scale = Math.min(1.15, (map.clientWidth - 28) / (width + 210), Math.max(120, map.clientHeight - 130) / (height + 195));
+  }
   left = map.clientWidth / 2 - (x + width / 2) * scale;
   topOffset = map.clientHeight / 2 - (y + height / 2 + 14) * scale;
   transform();
+}
+
+// Keep the visible node nearest the center in place as files and connections change.
+let viewWidth = 0, viewHeight = 0;
+function preserveView(previous) {
+  const width = map.clientWidth, height = map.clientHeight;
+  if (!nodes.size || !width || !height) return;
+  let anchor, nearest = Infinity;
+  for (const node of previous.values()) {
+    if (!nodes.has(node.id)) continue;
+    const x = left + node.x * scale, y = topOffset + node.y * scale;
+    if (x < 0 || x > viewWidth || y < 0 || y > viewHeight) continue;
+    const distance = Math.hypot(x - viewWidth / 2, y - viewHeight / 2);
+    if (distance < nearest) {
+      nearest = distance;
+      anchor = node;
+    }
+  }
+  if (anchor) {
+    const next = nodes.get(anchor.id);
+    const dx = (anchor.x - next.x) * scale + (width - viewWidth) / 2;
+    const dy = (anchor.y - next.y) * scale + (height - viewHeight) / 2;
+    left += dx;
+    topOffset += dy;
+    if (drag) {
+      drag.x -= dx;
+      drag.y -= dy;
+    }
+    transform();
+  } else {
+    // Fit only the first nonempty view. A new filter can replace every node.
+    fit(!viewWidth);
+  }
+  viewWidth = width;
+  viewHeight = height;
 }
 
 function zoom(factor, x = map.clientWidth / 2, y = map.clientHeight / 2) {
@@ -486,11 +522,8 @@ map.addEventListener("wheel", event => {
 }, {passive: false});
 $("#plus").onclick = () => zoom(1.25);
 $("#minus").onclick = () => zoom(.8);
-$("#fit").onclick = fit;
-new ResizeObserver(() => {
-  draw();
-  fit();
-}).observe(map);
+$("#fit").onclick = () => fit();
+new ResizeObserver(draw).observe(map);
 
 function updateLegend() {
   $("#agent-key").hidden = !edges.some(edge => edge.from.agent);
@@ -507,7 +540,8 @@ function draw() {
   $("#nodes").replaceChildren();
   $("#edges g").replaceChildren();
   edges.length = 0;
-  nodes.clear();
+  const previous = nodes;
+  nodes = new Map();
   $("#projects").replaceChildren();
   const projects = new Map();
   for (const doc of docs) {
@@ -555,10 +589,8 @@ function draw() {
     for (const edit of doc.sessions) connect(nodes.get(doc.projectId + ":" + edit.session), nodes.get(doc.id));
     for (const id of doc.links) if (nodes.has(id)) connect(nodes.get(doc.id), nodes.get(id));
   }
-  const key = [...nodes.keys()].join(",") + ":" + edges.map(edge => edge.from.id + edge.to.id).sort().join(",");
   position();
-  if (key !== graphKey) fit();
-  graphKey = key;
+  preserveView(previous);
   updateLegend();
 }
 

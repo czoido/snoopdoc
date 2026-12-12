@@ -6,6 +6,7 @@ import os
 import sys
 from pathlib import Path
 
+from .formats import excluded
 from .recent import remember
 from .render import MARKDOWN_SUFFIXES, project_root
 from .server import IDLE_TIMEOUT, find_server, request_open, start_server
@@ -63,19 +64,27 @@ def run_hook() -> int:
         # Keep identifiers local to the hook. An unnamed session shares its agent's identity.
         identity = json.dumps([agent, event.get("session_id"), event.get("agent_id")])
         session = hashlib.sha256(identity.encode()).hexdigest()[:16]
-        cwd = Path(event.get("cwd", "."))
-        documents = []
+        cwd = Path(event.get("cwd", ".")).resolve()
+        written = {}
         for name in paths:
-            path = cwd / Path(name).expanduser()
-            if path.suffix.lower() not in MARKDOWN_SUFFIXES or not path.is_file():
+            try:
+                candidate = cwd / Path(name).expanduser()
+                path = Path(os.path.abspath(candidate))
+                # macOS tools use both spellings of the system temp directories.
+                if sys.platform == "darwin" and (path.is_relative_to("/tmp") or path.is_relative_to("/var")):
+                    path = Path("/private") / path.relative_to("/")
+                if excluded(path) or not path.is_file() or candidate.resolve(strict=True) != path:
+                    continue
+            except (OSError, RuntimeError, ValueError):
                 continue
-            path = path.resolve()
-            if path in documents or any(ignored in path.parents for ignored in IGNORED):
+            if path in written or any(ignored in path.parents for ignored in IGNORED):
                 continue
             remember(path, agent, session)
-            documents.append(path)
+            written[path] = None
         if mode != "live":
-            for path in documents:
+            for path in written:
+                if path.suffix.lower() not in MARKDOWN_SUFFIXES:
+                    continue
                 root = project_root(path)
                 url = find_server(root) or start_server(root, IDLE_TIMEOUT)
                 if url:

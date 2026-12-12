@@ -31,6 +31,10 @@ def test_activity_keeps_edits_and_distinct_paths(tmp_path, monkeypatch):
     assert [(path, label, session) for path, _, label, session in edits] == [
         (spec, "Writer", "a"), (spec, "Reviewer", "b"), (plan, "Writer", "a")]
     assert recent.activity(time.time() + 1) == []
+    for i in range(5):
+        recent.remember(tmp_path / f"module{i}.py")
+    assert recent.logged() == [old, plan, spec]
+    assert [row[0].name for row in recent.activity(0)] == ["module4.py", "module3.py", "module2.py"]
 
 
 def test_concurrent_hooks(tmp_path):
@@ -75,7 +79,7 @@ def test_hook_tracks_sessions_and_respects_mode(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("mode", ["live", "1"])
-def test_codex_patch_tracks_only_written_markdown(tmp_path, monkeypatch, mode):
+def test_codex_patch_tracks_written_files_but_only_opens_markdown(tmp_path, monkeypatch, mode):
     patch = """*** Begin Patch
 *** Add File: New plan.md
 +# Plan
@@ -108,7 +112,37 @@ def test_codex_patch_tracks_only_written_markdown(tmp_path, monkeypatch, mode):
     monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(event)))
     assert hook.run_hook() == 0
     edits = recent.activity(0)
-    assert [path for path, _, _, _ in reversed(edits)] == expected
+    assert [path for path, _, _, _ in reversed(edits)] == expected + [tmp_path.resolve() / "tool.py"]
+    assert recent.logged() == expected
     assert {agent for _, _, agent, _ in edits} == {"Codex"}
     assert len({session for _, _, _, session in edits}) == 1
     assert opened == ([] if mode == "live" else expected)
+
+
+@pytest.mark.parametrize("mode", ["live", "1"])
+def test_claude_code_records_source_and_skips_excluded_paths(tmp_path, monkeypatch, mode):
+    monkeypatch.setenv("SNOOPDOC_HOOK", mode)
+    monkeypatch.setattr(hook, "find_server", lambda root: pytest.fail("unexpected viewer"))
+    monkeypatch.setattr(hook, "IGNORED", [tmp_path.resolve() / "memory"])
+    for name in ("app.py", ".env", "node_modules/lib.js", ".git/config", "memory/notes.md"):
+        path = tmp_path / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_text("Test")
+        event = {"cwd": str(tmp_path), "tool_input": {"file_path": name}, "tool_name": "Write"}
+        monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(event)))
+        assert hook.run_hook() == 0
+    assert [row[0] for row in recent.activity(0)] == [tmp_path.resolve() / "app.py"]
+    assert recent.logged() == []
+
+
+def test_hook_ignores_symlinks(tmp_path, monkeypatch):
+    (tmp_path / "source.py").write_text("Test")
+    try:
+        (tmp_path / "alias.py").symlink_to(tmp_path / "source.py")
+    except OSError:
+        pytest.skip("Symlink creation unavailable")
+    event = {"cwd": str(tmp_path), "tool_input": {"file_path": "alias.py"}, "tool_name": "Edit"}
+    monkeypatch.setenv("SNOOPDOC_HOOK", "live")
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(event)))
+    assert hook.run_hook() == 0
+    assert recent.activity(0) == []

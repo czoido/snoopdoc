@@ -19,6 +19,9 @@ classifiers = [
     "Topic :: Text Processing :: Markup :: Markdown",
 ]
 
+[project.optional-dependencies]
+parquet = ["pyarrow>=15"]
+
 [project.urls]
 Homepage = "https://github.com/czoido/snoopdoc"
 Issues = "https://github.com/czoido/snoopdoc/issues"

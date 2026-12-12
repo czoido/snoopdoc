@@ -1,6 +1,7 @@
 """Live viewer: a local server per project that renders Markdown on request and reloads pages whose files change."""
 
 import hashlib
+import html
 import json
 import math
 import mimetypes
@@ -8,6 +9,7 @@ import os
 import re
 import secrets
 import signal
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -21,7 +23,9 @@ from typing import List, Optional
 from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 from urllib.request import urlopen
 
+from .formats import DEFAULT_TYPES, extensions, file_group
 from .live import LIVE_HOURS, LiveGraph, external_document, live_page
+from .preview import preview_body
 from .recent import LOG, logged, recent_body, recent_files
 from .render import (MARKDOWN_SUFFIXES, committed, digest, find_markdown, first_heading, index_body,
                      markdown_links, markdown_to_html, nav_bar, page, project_root, task_positions)
@@ -52,7 +56,7 @@ def find_server(root: Path) -> Optional[str]:
         with urlopen(f"{url}/__snoopdoc/ping", timeout=1) as response:
             info = json.load(response)
             # A server left running across an upgrade may predate the map routes.
-            if info["root"] == str(root) and info.get("live"):
+            if info["root"] == str(root) and info.get("liveFiles"):
                 return url
     except (OSError, ValueError, KeyError):
         pass
@@ -239,6 +243,20 @@ class Server(ThreadingHTTPServer):
                     live=self.live_script(folder, version, nonce), source=str(folder), theme=saved_theme(),
                     nonce=nonce)
 
+    def preview_page(self, source: Path, nonce: str) -> str:
+        if source.suffix.lower() in MARKDOWN_SUFFIXES:
+            return self.doc_page(source, nonce, external=True)
+        version = stamp(source)
+        media = "/__snoopdoc/live/media/" + digest(source)
+        name = html.escape(source.name)
+        if source.suffix.lower() == ".pdf":
+            body = f'<iframe class="snoopdoc-pdf" title="{name}" src="{media}"></iframe>'
+        elif file_group(source) == "Images":
+            body = f'<img class="snoopdoc-image" alt="{name}" src="{media}">'
+        else:
+            body = preview_body(source)
+        return page(source.name, body, source=str(source), theme=saved_theme(), nonce=nonce, version=version)
+
     def recent_page(self, hours: float, nonce: str) -> str:
         def url_for(path):
             # Files outside the root open in the server for their own project
@@ -273,7 +291,7 @@ class Handler(BaseHTTPRequestHandler):
         policy = f"script-src 'nonce-{nonce}' 'strict-dynamic'; object-src 'none'; base-uri 'none'"
 
         if url.path == "/__snoopdoc/ping":
-            return self.send(json.dumps({"root": str(server.root), "live": True}), "application/json")
+            return self.send(json.dumps({"root": str(server.root), "live": True, "liveFiles": True}), "application/json")
         if url.path == "/__snoopdoc/theme":
             if query.get("set") not in ("light", "dark"):
                 return self.send_error(HTTPStatus.BAD_REQUEST)
@@ -287,17 +305,25 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/__snoopdoc/live/data":
             try:
                 hours = float(query.get("hours", LIVE_HOURS))
+                types = extensions(query["include"]) if "include" in query else DEFAULT_TYPES
+                if query.get("all") == "1":
+                    types = ()
             except ValueError:
                 return self.send_error(HTTPStatus.BAD_REQUEST)
             if not math.isfinite(hours) or hours <= 0:
                 return self.send_error(HTTPStatus.BAD_REQUEST)
-            graph = server.graph.snapshot(server.markdown_files(server.root), hours)
+            graph = server.graph.snapshot(server.graph.discover(LIST_SECONDS), hours, types)
             return self.send(json.dumps(graph), "application/json")
-        if url.path.startswith("/__snoopdoc/live/preview/"):
-            source = external_document(url.path.rsplit("/", 1)[-1])
+        if url.path.startswith(("/__snoopdoc/live/preview/", "/__snoopdoc/live/media/")):
+            source = server.graph.preview_path(url.path.rsplit("/", 1)[-1])
             if source is None:
                 return self.send_error(HTTPStatus.NOT_FOUND)
-            return self.send(server.doc_page(source, nonce, external=True), "text/html", policy)
+            try:
+                if url.path.startswith("/__snoopdoc/live/media/"):
+                    return self.send_media(source)
+                return self.send(server.preview_page(source, nonce), "text/html", policy)
+            except OSError:
+                return self.send_error(HTTPStatus.NOT_FOUND)
         if url.path == "/__snoopdoc/show":
             path = external_document(query["id"]) if "id" in query else Path(query.get("path", ""))
             if path is None or path not in logged():
@@ -348,6 +374,27 @@ class Handler(BaseHTTPRequestHandler):
                          "sandbox")
 
     do_POST = do_GET
+
+    def send_media(self, source: Path):
+        """Only images and PDF files are sent in their original format. Stream large files."""
+        pdf = source.suffix.lower() == ".pdf"
+        if not pdf and file_group(source) != "Images":
+            return self.send_error(HTTPStatus.NOT_FOUND)
+        with source.open("rb") as stream:
+            if pdf:
+                if b"%PDF-" not in stream.read(1024):
+                    return self.send_error(HTTPStatus.UNSUPPORTED_MEDIA_TYPE)
+                stream.seek(0)
+            self.send_response(HTTPStatus.OK)
+            media_type = mimetypes.guess_type(source.name)[0] or f"image/{source.suffix[1:].lower()}"
+            self.send_header("Content-Type", "application/pdf" if pdf else media_type)
+            self.send_header("Content-Length", str(os.fstat(stream.fileno()).st_size))
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Cache-Control", "no-store")
+            if not pdf:
+                self.send_header("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'")
+            self.end_headers()
+            shutil.copyfileobj(stream, self.wfile)
 
     def send(self, content, content_type: str, policy: Optional[str] = None):
         if isinstance(content, str):

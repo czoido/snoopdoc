@@ -26,23 +26,120 @@ function element(tag, className, text) {
   return item;
 }
 
-function icon(agent) {
+const symbols = {
+  Agent: "M5 6l6 6-6 6m8 0h6",
+  Python: "M8 7l-5 5 5 5m8-10 5 5-5 5M14 4l-4 16",
+  Web: "M3 4h18v16H3zM3 9h18M6 6.5h1m2 0h1",
+  Config: "M9 3H7v7l-3 2 3 2v7h2M15 3h2v7l3 2-3 2v7h-2",
+  Images: "M3 4h18v16H3zM3 17l6-6 4 4 3-3 5 5M15 8h1",
+  Data: "M3 4h18v16H3zM3 9h18M3 14h18M10 9v11",
+  Markdown: "M2 5h20v14H2zM5 15V9l3 4 3-4v6M17 9v6m-2-2 2 2 2-2",
+  Documents: "M6 2h8l5 5v15H5V2zm8 0v6h5M9 12h6m-6 4h5"
+};
+
+function icon(group) {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("viewBox", "0 0 24 24");
   svg.setAttribute("aria-hidden", "true");
-  svg.innerHTML = agent
-    ? '<path d="M5 6l6 6-6 6m8 0h6"/>'
-    : '<path d="M6 2h8l5 5v15H5V2zm8 0v6h5M9 12h6m-6 4h5"/>';
+  svg.innerHTML = '<path d="' + (symbols[group] || symbols.Documents) + '"/>';
   return svg;
 }
 
-const initialHours = Number(new URLSearchParams(location.search).get("hours"));
+const params = new URLSearchParams(location.search);
+const initialHours = Number(params.get("hours") || 1);
 if (initialHours > 0 && Number.isFinite(initialHours)) {
   if (![...windowSize.options].some(option => Number(option.value) === initialHours)) {
     windowSize.add(new Option("Last " + initialHours + " h", initialHours));
   }
   windowSize.value = String(initialHours);
 }
+
+// The URL is the filter state for this tab. Changing it never changes the hook or other open maps.
+const menu = $("#types");
+const filters = $("#filters");
+const known = Object.values(fileGroups).flat();
+const initial = params.get("include")?.split(",").filter(ext => /^[a-z0-9][a-z0-9_+-]*$/i.test(ext));
+let included = new Set(initial?.length ? initial.map(ext => ext.toLowerCase()) : fileGroups.Markdown);
+let allTypes = params.get("all") === "1";
+const extra = [...included].filter(ext => !known.includes(ext));
+if (extra.length) fileGroups.Other = extra;
+
+function queryString() {
+  const query = new URLSearchParams({hours: windowSize.value});
+  if (allTypes) query.set("all", "1");
+  else if ([...included].join() !== fileGroups.Markdown.join()) query.set("include", [...included].join());
+  return "?" + query;
+}
+
+function updateFilters() {
+  let summary = included.size + " types";
+  if (included.size <= 2) summary = [...included].join(", ").toUpperCase();
+  for (const box of filters.querySelectorAll("input")) {
+    const group = fileGroups[box.value];
+    const count = group?.filter(ext => included.has(ext)).length;
+    box.checked = allTypes || (!!group && count === group.length);
+    box.indeterminate = !box.checked && count > 0;
+    if (box.checked && group?.length === included.size) summary = box.value;
+  }
+  for (const chip of filters.querySelectorAll(".extensions button")) {
+    chip.setAttribute("aria-pressed", allTypes || included.has(chip.value));
+  }
+  $("#types summary span").textContent = allTypes ? "All files" : summary;
+}
+
+function choose(types, enabled) {
+  if (!types) {
+    allTypes = enabled;
+    if (!enabled) included = new Set(fileGroups.Markdown);
+  } else {
+    if (allTypes) included = new Set(Object.values(fileGroups).flat());
+    allTypes = false;
+    for (const ext of types) {
+      if (enabled) included.add(ext);
+      else included.delete(ext);
+    }
+    if (!included.size) included = new Set(fileGroups.Markdown);
+  }
+  updateFilters();
+  windowSize.onchange();
+}
+
+for (const [label, types] of Object.entries({"All files": null, ...fileGroups})) {
+  const row = element("label", "");
+  const box = element("input", "");
+  box.type = "checkbox";
+  box.value = label;
+  box.onchange = () => choose(types, box.checked);
+  row.append(box, label);
+  const group = element("div", "filter-group");
+  group.append(row);
+  filters.append(group);
+  if (!types) continue;
+  const only = element("button", "only", "Only");
+  only.setAttribute("aria-label", "Only " + label);
+  only.onclick = () => {
+    included.clear();
+    allTypes = false;
+    choose(types, true);
+  };
+  group.append(only);
+  const chips = element("div", "extensions");
+  for (const ext of types) {
+    const chip = element("button", "", "." + ext);
+    chip.value = ext;
+    chip.onclick = () => choose([ext], !allTypes && !included.has(ext));
+    chips.append(chip);
+  }
+  filters.append(chips);
+}
+const reset = element("button", "", "Reset to Markdown");
+reset.id = "reset";
+reset.onclick = () => choose(null, false);
+filters.append(reset);
+updateFilters();
+document.addEventListener("pointerdown", event => {
+  if (!menu.contains(event.target)) menu.open = false;
+});
 
 function age(timestamp) {
   const seconds = Math.max(0, Math.floor(Date.now() / 1000 - timestamp));
@@ -113,8 +210,8 @@ function badge(count) {
 }
 
 function urlFor(doc) {
-  if (doc.external) return "/__snoopdoc/live/preview/" + doc.id;
-  return "/" + doc.path.split("/").map(encodeURIComponent).join("/");
+  if (doc.external || doc.group !== "Markdown") return "/__snoopdoc/live/preview/" + doc.id;
+  return "/" + doc.localPath.split("/").map(encodeURIComponent).join("/");
 }
 
 function toggleList(show) {
@@ -126,8 +223,9 @@ function selectDocument(doc) {
   selected = doc?.id || null;
   $("#filename").textContent = doc ? doc.project + "/" + doc.path : frame.contentDocument.title;
   $("#open").href = doc ? urlFor(doc) : frame.contentWindow.location.href;
-  if (doc?.external) $("#open").href = "/__snoopdoc/show?id=" + doc.id;
-  $("#open").target = doc?.external ? "_self" : "_blank";
+  const separate = doc?.external && doc.group === "Markdown";
+  if (separate) $("#open").href = "/__snoopdoc/show?id=" + doc.id;
+  $("#open").target = separate ? "_self" : "_blank";
   for (const node of nodes.values()) node.button.classList.toggle("current", node.id === selected);
 }
 
@@ -157,14 +255,29 @@ frame.addEventListener("load", () => {
   page.addEventListener("keydown", event => { if (event.key === "Escape") closeDocument(); });
   page.addEventListener("snoopdoc-read", markRead);
   markRead();
+  const targets = new Map();
+  for (const item of documents.values()) {
+    if (doc?.external) {
+      if (doc.projectId === item.projectId) targets.set(item.path, item);
+    } else if (item.localPath) targets.set(item.localPath, item);
+  }
   for (const link of page.querySelectorAll("a[href]")) {
     const href = link.getAttribute("href");
     if (href.startsWith("#")) continue;
     if (link.origin !== location.origin) {
       link.target = "_blank";
       link.rel = "noopener";
+      continue;
+    }
+    let target;
+    try {
+      const base = doc?.external ? location.origin + "/" + doc.path.split("/").map(encodeURIComponent).join("/") : page.URL;
+      target = targets.get(decodeURIComponent(new URL(href, base).pathname.slice(1)));
+    } catch {}
+    if (target && (doc?.external || target.group !== "Markdown")) {
+      link.href = urlFor(target) + link.hash;
     } else if (doc?.external) {
-      // Only logged documents can be previewed outside this folder.
+      // Only logged files can be previewed outside this folder.
       link.href = "/__snoopdoc/show?id=" + doc.id + "&link=" + encodeURIComponent(href);
     }
   }
@@ -178,9 +291,9 @@ function fileRow(doc) {
   row.title = describe(doc);
   const title = element("span", "title");
   const folder = doc.path.slice(0, -doc.name.length);
-  const label = doc.sessions.map(edit => edit.agent).join(", ");
+  const label = doc.sessions.map(edit => edit.agent).join(", ") || (doc.context ? "Referenced" : doc.group);
   title.append(element("strong", "truncate", doc.name),
-               element("small", "truncate", [doc.project + (folder ? "/" + folder.slice(0, -1) : ""), label].filter(Boolean).join(" · ")));
+               element("small", "truncate", [folder.slice(0, -1), label].filter(Boolean).join(" · ")));
   const when = element("span", "when");
   if (!doc.context) {
     const time = element("time", "", age(doc.modified));
@@ -188,7 +301,7 @@ function fileRow(doc) {
     when.append(time);
   }
   if (doc.count) when.append(badge(doc.count));
-  row.append(icon(false), title, when);
+  row.append(icon(doc.group), title, when);
   row.onclick = () => openDocument(doc);
   row.onpointerenter = () => highlight(doc.id);
   row.onpointerleave = () => highlight(null);
@@ -214,7 +327,7 @@ function addNode(id, label, caption, color, size, agent, doc) {
   button.style.setProperty("--color", color);
   button.style.setProperty("--size", size + "px");
   const core = element("span", "core");
-  core.append(icon(agent));
+  core.append(icon(agent ? "Agent" : doc.group));
   button.append(core, element("span", "label truncate", label), element("span", "caption truncate", caption));
   if (agent) {
     button.title = "Filter by " + label + " " + caption;
@@ -258,7 +371,7 @@ function connect(from, to) {
 
 // Stable columns keep the map still when a document is saved. Writers sit to the left,
 // shared targets to the right. Wrap large groups so a busy project doesn't become a long strip.
-function layout(docs, agents) {
+function layout(docs, agents, offset, grouped) {
   const incoming = new Map();
   for (const doc of docs) {
     for (const id of doc.links) incoming.set(id, (incoming.get(id) || 0) + 1);
@@ -270,8 +383,14 @@ function layout(docs, agents) {
     const column = doc.context ? 3 : shared ? 2 : 1;
     groups[column].push(doc.id);
   }
+  // Place shared targets near the files that reference them to reduce crossed arrows.
+  const rank = new Map();
+  docs.forEach((doc, index) => {
+    for (const id of doc.links) rank.set(id, (rank.get(id) || 0) + index / incoming.get(id));
+  });
+  groups[2].sort((a, b) => (rank.get(a) || 0) - (rank.get(b) || 0));
   const portrait = map.clientWidth < 550 && map.clientHeight > map.clientWidth;
-  const rows = portrait ? 2 : Math.max(3, Math.ceil(Math.sqrt(nodes.size * 1.4)));
+  const rows = portrait ? 2 : Math.max(3, Math.ceil(Math.sqrt((docs.length + agents.size) * 1.4)));
   let level = 0;
   for (const group of groups) {
     if (!group.length) continue;
@@ -287,7 +406,21 @@ function layout(docs, agents) {
       level++;
     }
   }
-  position();
+  // Center the columns in a labeled band for each project.
+  if (!grouped) return 0;
+  const points = groups.flat().map(id => nodes.get(id));
+  const xs = points.map(n => n.x), ys = points.map(n => n.y);
+  const x = Math.min(...xs), y = Math.min(...ys);
+  const width = Math.max(...xs) - x, height = Math.max(...ys) - y;
+  for (const point of points) {
+    point.x -= x + width / 2;
+    point.y += offset - y;
+  }
+  const area = element("div", "project-area truncate", docs[0].project);
+  Object.assign(area.style, {left: -(width / 2 + 105) + "px", top: (offset - 83) + "px",
+    width: (width + 210) + "px", height: (height + 183) + "px"});
+  $("#projects").append(area);
+  return offset + height + 205;
 }
 
 function position() {
@@ -318,7 +451,7 @@ function fit() {
   const xs = points.map(n => n.x), ys = points.map(n => n.y);
   const x = Math.min(...xs), y = Math.min(...ys);
   const width = Math.max(...xs) - x, height = Math.max(...ys) - y;
-  scale = Math.min(1.15, (map.clientWidth - 28) / (width + 210), Math.max(120, map.clientHeight - 130) / (height + 148));
+  scale = Math.min(1.15, (map.clientWidth - 28) / (width + 210), Math.max(120, map.clientHeight - 130) / (height + 195));
   left = map.clientWidth / 2 - (x + width / 2) * scale;
   topOffset = map.clientHeight / 2 - (y + height / 2 + 14) * scale;
   transform();
@@ -375,22 +508,22 @@ function draw() {
   $("#edges g").replaceChildren();
   edges.length = 0;
   nodes.clear();
-  let context = false;
+  $("#projects").replaceChildren();
+  const projects = new Map();
   for (const doc of docs) {
-    if (doc.context && !context) {
-      const heading = element("h2", "", "Linked documents");
-      heading.id = "linked";
-      $("#files").append(heading);
-      context = true;
-    }
-    $("#files").append(fileRow(doc));
+    if (!projects.has(doc.projectId)) projects.set(doc.projectId, []);
+    projects.get(doc.projectId).push(doc);
+  }
+  for (const group of projects.values()) {
+    $("#files").append(element("h2", "project-title truncate", group[0].project));
+    for (const doc of group) $("#files").append(fileRow(doc));
   }
   $(".tools").hidden = !docs.length;
   $("#empty").hidden = !!docs.length;
   if (!docs.length) {
-    $("#empty h2").textContent = query ? "No matching documents" : "Watching for Markdown edits";
+    $("#empty h2").textContent = query ? "No matching files" : "Watching for changes";
     $("#empty p").textContent = query ? "Try a different file or agent." :
-      "Save a Markdown file in this folder or use the agent hook in any project.";
+      "Save a file in this folder, change the file types or use the agent hook in any project.";
     $("#empty button").textContent = query ? "Clear search" : "Show the last 24 hours";
     $("#empty button").hidden = !query && Number(windowSize.value) >= 24;
     $("#empty button").onclick = () => {
@@ -399,28 +532,31 @@ function draw() {
     };
   }
 
-  docs.sort((a, b) => a.owner.localeCompare(b.owner) || a.path.localeCompare(b.path) || a.id.localeCompare(b.id));
-  const agents = new Map();
-  for (const doc of docs) {
-    for (const edit of doc.sessions) agents.set(edit.session, edit);
+  let offset = 0;
+  // Keep the map stable while the list above follows the latest edit.
+  for (const [projectId, group] of [...projects].sort(([a], [b]) => a.localeCompare(b))) {
+    group.sort((a, b) => a.owner.localeCompare(b.owner) || a.path.localeCompare(b.path));
+    const agents = new Map();
+    for (const doc of group) {
+      for (const edit of doc.sessions) agents.set(projectId + ":" + edit.session, edit);
+    }
+    for (const [id, edit] of agents) {
+      addNode(id, edit.agent, edit.session.slice(0, 4), sessionColor(edit.session), 47, true);
+    }
+    for (const doc of group) {
+      const size = doc.context ? 38 : 50 + Math.min(28, 8 * Math.log2(Math.max(1, doc.edits.length)));
+      const folder = doc.path.slice(0, -doc.name.length - 1);
+      const caption = folder || (projects.size > 1 ? doc.group : doc.project);
+      addNode(doc.id, doc.name, caption, doc.color, size, false, doc);
+    }
+    offset = layout(group, agents, offset, projects.size > 1);
   }
-  for (const [id, edit] of agents) addNode(id, edit.agent, id.slice(0, 4), sessionColor(id), 47, true);
-  const names = new Set(), duplicate = new Set();
   for (const doc of docs) {
-    if (names.has(doc.name)) duplicate.add(doc.name);
-    names.add(doc.name);
-  }
-  for (const doc of docs) {
-    const size = doc.context ? 38 : 50 + Math.min(28, 8 * Math.log2(Math.max(1, doc.edits.length)));
-    const caption = duplicate.has(doc.name) ? doc.project + "/" + doc.path : doc.project;
-    addNode(doc.id, doc.name, caption, doc.color, size, false, doc);
-  }
-  for (const doc of docs) {
-    for (const edit of doc.sessions) connect(nodes.get(edit.session), nodes.get(doc.id));
+    for (const edit of doc.sessions) connect(nodes.get(doc.projectId + ":" + edit.session), nodes.get(doc.id));
     for (const id of doc.links) if (nodes.has(id)) connect(nodes.get(doc.id), nodes.get(id));
   }
-  const key = [...nodes.keys()].join(",") + ":" + edges.map(edge => edge.from.id + edge.to.id).join(",");
-  layout(docs, agents);
+  const key = [...nodes.keys()].join(",") + ":" + edges.map(edge => edge.from.id + edge.to.id).sort().join(",");
+  position();
   if (key !== graphKey) fit();
   graphKey = key;
   updateLegend();
@@ -447,7 +583,9 @@ function receive(data) {
     for (const [id, doc] of next) documents.set(id, doc);
     const fresh = documents.get(selected);
     if (selected && !fresh) closeDocument();
-    else if (fresh?.external && fresh.version !== old.version) frame.contentWindow.location.reload();
+    else if (fresh && (fresh.external || fresh.group !== "Markdown") && fresh.version !== old.version) {
+      frame.src = urlFor(fresh) + "?review=1";
+    }
     draw();
     markRead();
   } else {
@@ -464,7 +602,7 @@ async function poll() {
   current?.abort();
   const request = current = new AbortController();
   try {
-    const response = await fetch("/__snoopdoc/live/data?hours=" + windowSize.value, {signal: request.signal});
+    const response = await fetch("/__snoopdoc/live/data" + queryString(), {signal: request.signal});
     if (!response.ok) throw new Error(response.statusText);
     receive(await response.json());
     $("#status").textContent = "Live";
@@ -478,7 +616,7 @@ async function poll() {
 }
 
 windowSize.onchange = () => {
-  history.replaceState(null, "", "?hours=" + windowSize.value);
+  history.replaceState(null, "", queryString());
   poll();
 };
 search.oninput = draw;
@@ -489,7 +627,8 @@ $("#toggle").onclick = () => {
 $("#close").onclick = closeDocument;
 document.addEventListener("keydown", event => {
   if (event.key === "Escape") {
-    if (!$("#reader").hidden) closeDocument();
+    if (menu.open) menu.open = false;
+    else if (!$("#reader").hidden) closeDocument();
     else toggleList(false);
   }
 });

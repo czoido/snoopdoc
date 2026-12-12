@@ -82,6 +82,9 @@ p, blockquote, ul, ol, dl, table, pre, details { margin: 0 0 16px; }
 a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
 img { max-width: 100%; }
+.markdown-body:has(> .snoopdoc-pdf) { padding: 32px 0 0; }
+.snoopdoc-pdf { display: block; width: 100%; height: calc(100dvh - 32px); border: 0; }
+.snoopdoc-image { display: block; margin: 0 auto; max-height: calc(100dvh - 64px); object-fit: contain; }
 hr { height: .25em; margin: 24px 0; padding: 0; border: 0; background: var(--border); }
 
 ul, ol { padding-left: 2em; }
@@ -276,7 +279,7 @@ nav.snoopdoc-outline { display: none; }
 <svg class="sun" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1v1.8M8 13.2V15M1 8h1.8M13.2 8H15M3.05 3.05l1.27 1.27M11.68 11.68l1.27 1.27M3.05 12.95l1.27-1.27M11.68 4.32l1.27-1.27"/></svg>
 <svg class="moon" viewBox="0 0 16 16" aria-hidden="true"><path d="M14 8.53A6 6 0 1 1 7.47 2 4.67 4.67 0 0 0 14 8.53z"/></svg>
 </button>
-<article class="markdown-body" data-version="$version">
+<article class="markdown-body" data-version="$version" data-pending="0">
 $nav
 $body
 </article>

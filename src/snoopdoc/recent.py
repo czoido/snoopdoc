@@ -8,7 +8,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import Callable, List
 
-from .render import find_markdown
+from .render import MARKDOWN_SUFFIXES, find_markdown
 
 # Older versions kept only the paths, newest last. Keep reading them for --recent.
 LOG = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "snoopdoc" / "written.txt"
@@ -31,7 +31,7 @@ def logged() -> List[Path]:
     legacy = LOG.read_text(encoding="utf-8").splitlines() if LOG.exists() else []
     current = [row[0] for row in _read("SELECT path FROM files ORDER BY rowid")]
     paths = [path for path in legacy if path not in current] + current
-    return [Path(path) for path in paths[-LOG_KEEP:]]
+    return [Path(path) for path in paths if path.lower().endswith(MARKDOWN_SUFFIXES)][-LOG_KEEP:]
 
 
 def activity(since: float) -> list[tuple[Path, float, str, str]]:
@@ -42,15 +42,16 @@ def activity(since: float) -> list[tuple[Path, float, str, str]]:
 
 
 def remember(path: Path, agent: str = "Claude Code", session: str = "") -> None:
-    """Record the last edits and the last distinct paths together, even across concurrent hooks."""
+    """Keep live edits and the last distinct Markdown paths for --recent, even across concurrent hooks."""
     LOG.parent.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(LOG.with_name("activity.sqlite3"))) as db, db:
         db.execute("CREATE TABLE IF NOT EXISTS files (path TEXT UNIQUE)")
         db.execute("CREATE TABLE IF NOT EXISTS edits (path TEXT, edited REAL, agent TEXT, session TEXT)")
-        db.execute("INSERT OR REPLACE INTO files VALUES (?)", (str(path),))
+        if path.suffix.lower() in MARKDOWN_SUFFIXES:
+            db.execute("INSERT OR REPLACE INTO files VALUES (?)", (str(path),))
+            db.execute("DELETE FROM files WHERE rowid IN "
+                       "(SELECT rowid FROM files ORDER BY rowid DESC LIMIT -1 OFFSET ?)", (LOG_KEEP,))
         db.execute("INSERT INTO edits VALUES (?, ?, ?, ?)", (str(path), time.time(), agent, session))
-        db.execute("DELETE FROM files WHERE rowid IN (SELECT rowid FROM files ORDER BY rowid DESC LIMIT -1 OFFSET ?)",
-                   (LOG_KEEP,))
         db.execute("DELETE FROM edits WHERE rowid <= (SELECT max(rowid) FROM edits) - ?", (LOG_KEEP,))
 
 

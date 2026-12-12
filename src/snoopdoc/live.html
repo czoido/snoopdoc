@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Live · snoopdoc</title>
+<link rel="icon" href="data:,">
 <style>
 :root {
   color-scheme: light dark;
@@ -48,6 +49,25 @@ header { height: 62px; flex: none; padding: 0 20px; border-bottom: 1px solid var
 .icon { width: 32px; height: 32px; justify-content: center; color: var(--muted); flex: none; border-radius: 7px; }
 .icon:hover, .row:hover, .row.current { background: var(--hover); color: var(--ink); }
 select, input { border: 1px solid var(--line); background: var(--bg); border-radius: 8px; padding: 6px 9px; font-size: 13px; }
+#types { position: relative; font-size: 13px; }
+#types summary { display: flex; align-items: center; gap: 7px; padding: 6px 10px; white-space: nowrap;
+  cursor: pointer; border: 1px solid var(--line); border-radius: 8px; list-style: none; }
+#types summary::-webkit-details-marker { display: none; }
+#types summary:hover, #types[open] summary { background: var(--hover); }
+#types summary svg { width: 16px; height: 16px; }
+#filters { position: absolute; top: calc(100% + 7px); right: 0; width: 276px; z-index: 5; padding: 7px;
+  background: var(--bg); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow);
+  overflow: auto; max-height: calc(100dvh - 75px); }
+#filters .filter-group { display: flex; }
+#filters label { display: flex; flex: 1; gap: 9px; padding: 7px; border-radius: 6px; cursor: pointer; align-items: center; }
+#filters label:hover { background: var(--hover); }
+#filters input { width: auto; padding: 0; margin: 0; accent-color: var(--accent); }
+#filters .only { padding: 6px 8px; color: var(--accent); font-size: 12px; }
+#filters .only:hover { text-decoration: underline; }
+#filters .extensions { display: flex; flex-wrap: wrap; margin: 0 6px 5px 29px; gap: 3px; }
+.extensions button { color: var(--muted); font-size: 11px; border-radius: 5px; background: var(--hover); padding: 2px 6px; }
+.extensions button[aria-pressed=true] { color: var(--accent); background: var(--read); }
+#reset { color: var(--accent); padding: 8px 7px; }
 main { display: flex; flex: 1; min-height: 0; position: relative; }
 aside { width: 292px; display: flex; flex-direction: column; border-right: 1px solid var(--line); background: var(--bg); }
 .summary { gap: 8px; padding: 20px 18px 14px; }
@@ -67,7 +87,10 @@ input { width: 100%; padding: 7px 10px 7px 32px; }
 .row .when { display: grid; justify-items: end; gap: 4px; }
 .badge { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px;
   border-radius: 10px; background: var(--accent); color: var(--bg); font-size: 11px; font-weight: 650; }
-#linked { margin: 16px 10px 6px; color: var(--muted); font-size: 12px; font-weight: 600; }
+.project-title { margin: 12px 10px 4px; color: var(--muted); font-size: 12px; font-weight: 600; }
+.project-title:first-child { margin-top: 2px; }
+.project-area { position: absolute; border: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 60%, transparent);
+  padding: 12px 16px; border-radius: 22px; color: var(--muted); font-size: 14px; font-weight: 600; }
 #map { position: relative; flex: 1; min-width: 0; overflow: hidden; isolation: isolate;
   background: radial-gradient(circle, var(--dot) .85px, transparent 1px) 0 0 / 19px 19px, var(--canvas);
   touch-action: none; cursor: grab; }
@@ -127,16 +150,27 @@ main.reading aside, #toggle { display: none; }
   .legend { top: 10px; left: 10px; }
   .tools { bottom: 10px; right: 10px; }
 }
-@media (max-width: 430px) { header { gap: 6px; } .brand svg { display: none; } select { padding: 6px; } }
+@media (max-width: 620px) {
+  header { gap: 6px; }
+  .brand { font-size: 0; gap: 0; }
+  #filters { position: fixed; top: 50px; right: 12px; max-width: calc(100vw - 24px); }
+  #types summary { padding: 6px; }
+  select { padding: 6px; }
+}
+@media (max-width: 390px) { .brand, #types summary svg { display: none; } }
 </style>
 </head>
 <body>
 <header>
-  <button class="icon" id="toggle" aria-label="Toggle documents" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+  <button class="icon" id="toggle" aria-label="Toggle files" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
   <div class="brand"><svg viewBox="0 0 28 28"><path d="M2 14Q14 -2 26 14Q14 30 2 14Z"/><circle cx="14" cy="14" r="5"/><circle cx="14" cy="14" r="1.5" fill="currentColor"/></svg>snoopdoc</div>
   <span id="status" role="status">Live</span>
   <span class="truncate" id="folder"></span>
   <div class="spacer"></div>
+  <details id="types">
+    <summary aria-label="File types" title="File types"><svg viewBox="0 0 24 24"><path d="M3 5h18l-7 8v5l-4 2v-7Z"/></svg><span>Markdown</span></summary>
+    <div id="filters"></div>
+  </details>
   <select id="hours" aria-label="Activity window">
     <option value="0.25">Last 15 min</option><option value="1">Last hour</option>
     <option value="6">Last 6 hours</option><option value="24">Last 24 hours</option>
@@ -145,19 +179,20 @@ main.reading aside, #toggle { display: none; }
 </header>
 <main>
   <aside>
-    <div class="summary"><h1>Documents</h1><span id="total"></span></div>
+    <div class="summary"><h1>Files</h1><span id="total"></span></div>
     <label class="search"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 5 5"/></svg>
       <input id="search" type="search" placeholder="Find a file or agent" aria-label="Find a file or agent">
     </label>
     <div id="files"></div>
   </aside>
-  <section id="map" aria-label="Live document map">
+  <section id="map" aria-label="Live file map">
     <div class="legend" hidden>
       <span id="agent-key"><i class="dash"></i>Edited by</span>
-      <span id="link-key"><svg viewBox="0 0 24 18"><path d="M1 9h20m-5-5 5 5-5 5"/></svg>Links to</span>
+      <span id="link-key"><svg viewBox="0 0 24 18"><path d="M1 9h20m-5-5 5 5-5 5"/></svg>References</span>
       <span id="unread-key"><b class="badge">1</b>Unread edits</span>
     </div>
     <div id="world">
+      <div id="projects"></div>
       <svg id="edges" aria-hidden="true"><defs><marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M1 1L6 3L1 5" stroke="var(--link)"/></marker></defs><g></g></svg>
       <div id="nodes"></div>
     </div>
@@ -181,6 +216,7 @@ main.reading aside, #toggle { display: none; }
   </section>
 </main>
 <script nonce="$nonce">
+const fileGroups = $groups;
 $script
 </script>
 </body>

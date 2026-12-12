@@ -1,6 +1,7 @@
 """Document scope, agent attribution and the --live entry point."""
 
 import os
+import subprocess
 import sys
 import time
 from unittest.mock import Mock
@@ -79,8 +80,79 @@ def test_old_hook_path_cannot_be_redirected(root):
     assert external_document(digest(original)) is None
 
 
-@pytest.mark.parametrize("args, hours", [([], "1"), (["--hours", "0.25"], "0.25")])
-def test_live_starts_from_an_empty_folder(root, monkeypatch, capsys, args, hours):
+def test_file_filters_apply_to_links_and_unrelated_hook_events(root):
+    plan, script, other = root / "plan.md", root / "run.PY", root.parent / "data.csv"
+    plan.write_text("[Run](run.PY)")
+    script.write_text("print(1)")
+    other.write_text("a,b")
+    (root / "Makefile").touch()
+    (root / ".env").touch()
+    graph = LiveGraph(root)
+    files = graph.discover(0)
+    assert graph.preview_path(digest(other)) is None
+    assert graph.preview_path(digest(root / ".env")) is None
+    recent.remember(other, "Codex", "one")
+    assert graph.preview_path(digest(other)) == other
+    default, = graph.snapshot(files, 1)["documents"]
+    assert default["name"] == plan.name and default["links"] == []
+    selected = graph.snapshot(files, 1, ("py", "csv"))["documents"]
+    assert {(doc["group"], doc["external"]) for doc in selected} == {("Python", False), ("Data", True)}
+    all_files = {doc["name"]: doc for doc in graph.snapshot(files, 1, ())["documents"]}
+    assert set(all_files) == {"plan.md", "run.PY", "Makefile", "data.csv"}
+    assert all_files["plan.md"]["links"] == [digest(script)]
+
+
+def test_discovery_finds_new_files_in_nested_repositories(root):
+    graph = LiveGraph(root)
+    assert graph.discover(0) == []
+    for name in ("backend", "client"):
+        repo = root / name
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        (repo / ".gitignore").write_text("ignored.py\n")
+        (repo / "ignored.py").touch()
+        (repo / "run.py").touch()
+    files = graph.discover(0)
+    docs = graph.snapshot(files, 1, ("py",))["documents"]
+    assert {doc["localPath"] for doc in docs} == {"backend/run.py", "client/run.py"}
+    assert {doc["projectId"] for doc in docs} == {digest(root / name) for name in ("backend", "client")}
+    assert all(doc["path"] == "run.py" for doc in docs)
+
+
+def test_new_data_file_connects_to_unchanged_python_source(root):
+    graph = LiveGraph(root)
+    script = root / "chart.py"
+    script.write_text('df = pd.read_csv("daily.csv")')
+    first, = graph.snapshot(graph.discover(0), 1, ())["documents"]
+    assert first["links"] == []
+    data = root / "daily.csv"
+    data.write_text("count\n12")
+    current = {doc["id"]: doc for doc in graph.snapshot(graph.discover(0), 1, ())["documents"]}
+    assert current[first["id"]]["links"] == [digest(data)]
+
+
+def test_cached_preview_rechecks_symlinks(root):
+    source, other = root / "run.py", root.parent / "outside.py"
+    source.touch()
+    other.touch()
+    graph = LiveGraph(root)
+    files = graph.discover(0)
+    assert graph.preview_path(digest(source)) == source
+    source.unlink()
+    try:
+        source.symlink_to(other)
+    except OSError:
+        pytest.skip("Symlink creation unavailable")
+    assert graph.preview_path(digest(source)) is None
+    assert graph.snapshot(files, 1, ())["documents"] == []
+
+
+@pytest.mark.parametrize("args, query", [
+    ([], "hours=1"),
+    (["--hours", "0.25"], "hours=0.25"),
+    (["--all"], "hours=1&all=1"),
+    (["--include", ".MD, py,md,c++"], "hours=1&include=md,py,c%2B%2B"),
+])
+def test_live_starts_from_an_empty_folder(root, monkeypatch, capsys, args, query):
     start = Mock(return_value="http://127.0.0.1:1234")
     monkeypatch.setattr(cli, "find_server", lambda folder: None)
     monkeypatch.setattr(cli, "start_server", start)
@@ -88,4 +160,16 @@ def test_live_starts_from_an_empty_folder(root, monkeypatch, capsys, args, hours
     monkeypatch.setattr(sys, "argv", ["snoop", "--live", "--no-open", str(root), *args])
     assert cli.main() == 0
     start.assert_called_once_with(root, cli.IDLE_TIMEOUT)
-    assert capsys.readouterr().out == f"http://127.0.0.1:1234/__snoopdoc/live?hours={hours}\n"
+    assert capsys.readouterr().out == f"http://127.0.0.1:1234/__snoopdoc/live?{query}\n"
+
+
+@pytest.mark.parametrize("args", [
+    ["--include", "py"], ["--recent", "--all"], ["--live", "--all", "--include", "md"],
+    ["--live", "--include", "md,,py"], ["--live", "--include", "../data"], ["--live", "--include", ""],
+])
+def test_invalid_filters_fail_before_starting_a_server(root, monkeypatch, args):
+    monkeypatch.setattr(cli, "find_server", lambda folder: pytest.fail("unexpected server lookup"))
+    monkeypatch.setattr(sys, "argv", ["snoop", str(root), *args])
+    with pytest.raises(SystemExit) as error:
+        cli.main()
+    assert error.value.code == 2

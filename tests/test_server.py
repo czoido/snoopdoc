@@ -164,6 +164,87 @@ def test_live_map_limits_external_previews(server, tmp_path, tmp_path_factory, m
         assert error.value.code == 400
 
 
+@pytest.fixture
+def live_files(server, monkeypatch, tmp_path_factory):
+    monkeypatch.setattr(recent, "LOG", tmp_path_factory.mktemp("activity") / "written.txt")
+
+    def files(**filters):
+        with get(server, "/__snoopdoc/live/data?" + urlencode(filters)) as response:
+            return {doc["name"]: doc for doc in json.load(response)["documents"]}
+
+    return files
+
+
+def test_live_filters_local_and_hook_files(server, live_files, tmp_path_factory):
+    (server.root / "results.CSV").write_text("value\n42")
+    (server.root / "LICENSE").write_text("Example")
+    (server.root / ".env").write_text("PRIVATE")
+    other = tmp_path_factory.mktemp("other").resolve() / "compute.py"
+    other.write_text("answer = 42")
+    recent.remember(other, "Writer", "abc")
+
+    assert set(live_files()) == {"doc.md"}
+    files = live_files(include=".Py,csv")
+    assert set(files) == {"compute.py", "results.CSV"}
+    assert files["compute.py"]["external"] and files["compute.py"]["group"] == "Python"
+    assert files["results.CSV"]["group"] == "Data"
+    assert set(live_files(all=1)) == {"doc.md", "page.html", "results.CSV", "LICENSE", "compute.py"}
+    with pytest.raises(HTTPError) as error:
+        live_files(include="md,../py")
+    assert error.value.code == 400
+    with get(server, "/__snoopdoc/live/preview/" + files["compute.py"]["id"]) as response:
+        assert '<code class="language-python">answer = 42</code>' in response.read().decode()
+
+
+def test_live_preview_shows_html_as_source(server, live_files):
+    identifier = live_files(include="html")["page.html"]["id"]
+    with get(server, "/__snoopdoc/live/preview/" + identifier) as response:
+        assert response.headers.get_content_type() == "text/html"
+        assert "script-src 'nonce-" in response.headers["Content-Security-Policy"]
+        body = response.read().decode()
+        assert "&lt;script&gt;alert(1)&lt;/script&gt;" in body
+        assert "<script>alert(1)</script>" not in body
+        assert f'data-version="{stamp(server.root / "page.html")}"' in body
+    with pytest.raises(HTTPError) as error:
+        get(server, "/__snoopdoc/live/media/" + identifier)
+    assert error.value.code == 404
+
+
+@pytest.mark.parametrize("filename,content,mime,tag", [
+    ("drawing.svg", b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>', "image/svg+xml", "img"),
+    ("report.pdf", b"%PDF-1.7\n%%EOF", "application/pdf", "iframe"),
+])
+def test_live_media_embeds_original_bytes(server, live_files, filename, content, mime, tag):
+    (server.root / filename).write_bytes(content)
+    identifier = live_files(all=1)[filename]["id"]
+    media = "/__snoopdoc/live/media/" + identifier
+    with get(server, "/__snoopdoc/live/preview/" + identifier) as response:
+        assert re.search(fr'<{tag} [^>]*src="{media}"', response.read().decode())
+    with get(server, media) as response:
+        assert response.headers.get_content_type() == mime
+        assert response.headers["X-Content-Type-Options"] == "nosniff"
+        if tag == "img":
+            assert "sandbox" in response.headers["Content-Security-Policy"]
+        assert response.read() == content
+
+
+def test_live_rejects_bad_media_and_unavailable_files(server, live_files):
+    invalid = server.root / "invalid.pdf"
+    invalid.write_bytes(b"Not a PDF")
+    private = server.root / ".env"
+    private.write_text("PRIVATE")
+    identifier = live_files(all=1)[invalid.name]["id"]
+    with pytest.raises(HTTPError) as error:
+        get(server, "/__snoopdoc/live/media/" + identifier)
+    assert error.value.code == 415
+    invalid.unlink()
+    for route in ("preview", "media"):
+        for target in (identifier, digest(private), "page.html", "..%2Fpage.html"):
+            with pytest.raises(HTTPError) as error:
+                get(server, f"/__snoopdoc/live/{route}/{target}")
+            assert error.value.code == 404
+
+
 def test_live_map_follows_edits_in_the_reader(server, viewer, tmp_path, monkeypatch):
     from playwright.sync_api import expect
 
@@ -192,3 +273,31 @@ def test_live_map_follows_edits_in_the_reader(server, viewer, tmp_path, monkeypa
     expect(node.locator(".badge")).to_have_text("1")
     node.click()
     expect(reader.locator("h1.snoopdoc-changed")).to_have_text("Final plan")
+
+
+def test_live_filter_and_table_refresh(server, viewer, live_files):
+    from playwright.sync_api import expect
+
+    data = server.root / "sales.csv"
+    data.write_text("month,total\nJune,64\n")
+    (server.root / "chart.py").write_text('table = pd.read_csv("sales.csv")')
+    viewer.goto(server.url + "/__snoopdoc/live?hours=1")
+    rows = viewer.locator("#files .row")
+    expect(rows).to_have_count(1)
+    viewer.locator("#types summary").click()
+    viewer.get_by_label("Python", exact=True).check()
+    viewer.get_by_role("button", name=".csv", exact=True).click()
+    expect(rows).to_have_count(3)
+    expect(viewer.locator("#edges [marker-end]")).to_have_count(1)
+    viewer.keyboard.press("Escape")
+    viewer.select_option("#hours", "6")
+    viewer.reload()
+    expect(rows).to_have_count(3)
+    expect(viewer.locator("#hours")).to_have_value("6")
+    csv = rows.filter(has_text="sales.csv")
+    csv.click()
+    reader = viewer.frame_locator("#reader iframe")
+    expect(reader.locator("td")).to_have_text(["June", "64"])
+    data.write_text("month,total\nJuly,72\n")
+    expect(reader.locator("td")).to_have_text(["July", "72"])
+    expect(csv.locator(".badge")).to_have_count(0)

@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import math
 import mimetypes
 import os
 import re
@@ -20,9 +21,10 @@ from typing import List, Optional
 from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 from urllib.request import urlopen
 
+from .live import LIVE_HOURS, LiveGraph, external_document, live_page
 from .recent import LOG, logged, recent_body, recent_files
 from .render import (MARKDOWN_SUFFIXES, committed, digest, find_markdown, first_heading, index_body,
-                     markdown_to_html, nav_bar, page, project_root, task_positions)
+                     markdown_links, markdown_to_html, nav_bar, page, project_root, task_positions)
 
 POLL_SECONDS = 1
 # A page counts as open while it polled within this many seconds
@@ -48,7 +50,9 @@ def find_server(root: Path) -> Optional[str]:
     try:
         url = f"http://127.0.0.1:{json.loads(state_file(root).read_text())['port']}"
         with urlopen(f"{url}/__snoopdoc/ping", timeout=1) as response:
-            if json.load(response)["root"] == str(root):
+            info = json.load(response)
+            # A server left running across an upgrade may predate the map routes.
+            if info["root"] == str(root) and info.get("live"):
                 return url
     except (OSError, ValueError, KeyError):
         pass
@@ -130,6 +134,7 @@ class Server(ThreadingHTTPServer):
         self.opened = set()  # paths this server already opened in the browser
         self.listings = {}  # folder -> (when it was listed, its Markdown files)
         self.titles = {}  # Markdown file -> (its stamp, its first heading)
+        self.graph = LiveGraph(root)
         self.last_request = time.monotonic()
 
     def handle_error(self, request, client_address):
@@ -215,15 +220,16 @@ class Server(ThreadingHTTPServer):
             "</script>"
         )
 
-    def doc_page(self, source: Path, nonce: str) -> str:
+    def doc_page(self, source: Path, nonce: str, external: bool = False) -> str:
         # Take the version before reading, so a write in between still triggers a reload
         version = self.version(source)
-        relative = source.relative_to(self.root).as_posix()
+        relative = source.name if external else source.relative_to(self.root).as_posix()
         text = source.read_text(encoding="utf-8", errors="replace")
         before = committed(source)
-        return page(relative, markdown_to_html(text), nav=nav_bar(self.root, source, self.url_for),
-                    live=self.live_script(source, version, nonce), source=str(source), theme=saved_theme(),
-                    nonce=nonce, committed=markdown_to_html(before) if before not in (None, text) else "")
+        return page(relative, markdown_to_html(text), nav="" if external else nav_bar(self.root, source, self.url_for),
+                    live="" if external else self.live_script(source, version, nonce), source=str(source),
+                    theme=saved_theme(), nonce=nonce, version=version,
+                    committed=markdown_to_html(before) if before not in (None, text) else "")
 
     def index_page(self, folder: Path, nonce: str, by_date: bool = True) -> str:
         version = self.version(folder)
@@ -267,7 +273,7 @@ class Handler(BaseHTTPRequestHandler):
         policy = f"script-src 'nonce-{nonce}' 'strict-dynamic'; object-src 'none'; base-uri 'none'"
 
         if url.path == "/__snoopdoc/ping":
-            return self.send(json.dumps({"root": str(server.root)}), "application/json")
+            return self.send(json.dumps({"root": str(server.root), "live": True}), "application/json")
         if url.path == "/__snoopdoc/theme":
             if query.get("set") not in ("light", "dark"):
                 return self.send_error(HTTPStatus.BAD_REQUEST)
@@ -276,14 +282,43 @@ class Handler(BaseHTTPRequestHandler):
             return self.no_content()
         if url.path == "/__snoopdoc/recent":
             return self.send(server.recent_page(float(query.get("hours", 24)), nonce), "text/html", policy)
+        if url.path == "/__snoopdoc/live":
+            return self.send(live_page(saved_theme(), nonce), "text/html", policy)
+        if url.path == "/__snoopdoc/live/data":
+            try:
+                hours = float(query.get("hours", LIVE_HOURS))
+            except ValueError:
+                return self.send_error(HTTPStatus.BAD_REQUEST)
+            if not math.isfinite(hours) or hours <= 0:
+                return self.send_error(HTTPStatus.BAD_REQUEST)
+            graph = server.graph.snapshot(server.markdown_files(server.root), hours)
+            return self.send(json.dumps(graph), "application/json")
+        if url.path.startswith("/__snoopdoc/live/preview/"):
+            source = external_document(url.path.rsplit("/", 1)[-1])
+            if source is None:
+                return self.send_error(HTTPStatus.NOT_FOUND)
+            return self.send(server.doc_page(source, nonce, external=True), "text/html", policy)
         if url.path == "/__snoopdoc/show":
-            path = Path(query.get("path", ""))
-            if path not in logged():
+            path = external_document(query["id"]) if "id" in query else Path(query.get("path", ""))
+            if path is None or path not in logged():
                 return self.send_error(HTTPStatus.NOT_FOUND)
             root = project_root(path)
+            fragment = ""
+            if "id" in query and "link" in query:
+                # Only follow actual Markdown links within the logged document's project.
+                try:
+                    link = urlsplit(query["link"])
+                    target = (path.parent / unquote(link.path)).resolve()
+                    body = markdown_to_html(path.read_text(encoding="utf-8", errors="replace"))
+                except (OSError, ValueError, RuntimeError):
+                    return self.send_error(HTTPStatus.NOT_FOUND)
+                if root not in target.parents or target not in markdown_links(path, body) or not target.is_file():
+                    return self.send_error(HTTPStatus.NOT_FOUND)
+                path = target
+                fragment = "#" + quote(unquote(link.fragment)) if link.fragment else ""
             other = find_server(root) or start_server(root, IDLE_TIMEOUT)
             if other:
-                webbrowser.open(other + url_path(root, path))
+                webbrowser.open(other + url_path(root, path) + fragment)
             return self.no_content()
         if url.path in ("/__snoopdoc/version", "/__snoopdoc/open", "/__snoopdoc/task"):
             path = server.inside(Path(query["path"])) if "path" in query else None

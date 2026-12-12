@@ -2,17 +2,19 @@
 
 Given a folder, or nothing for the current one, it opens an index of the Markdown
 files under it. Pages come from a server that runs in the background, one per
-project, and reload as their files change. The Claude Code hook (--hook) uses the
+project, and reload as their files change. The agent hook (--hook) uses the
 same servers to show the Markdown an agent writes.
 """
 
 import argparse
+import math
 import sys
 import webbrowser
 from importlib.metadata import version
 from pathlib import Path
 
 from .hook import run_hook
+from .live import LIVE_HOURS
 from .render import find_markdown, project_root
 from .server import IDLE_TIMEOUT, find_server, serve, start_server, url_path
 
@@ -30,9 +32,11 @@ def main() -> int:
     mode.add_argument("--recent", action="store_true",
                       help="list the Markdown files modified lately under the folder, "
                            "plus those the hook saw an agent write anywhere")
+    mode.add_argument("--live", action="store_true",
+                      help="watch a graph of Markdown edits, agent sessions and document links")
     mode.add_argument("--hook", action="store_true",
-                      help="run as a Claude Code PostToolUse hook, reading the event from stdin")
-    parser.add_argument("--hours", type=float, default=24, help="how far back --recent looks (default: 24)")
+                      help="read a Claude Code or Codex PostToolUse event from stdin")
+    parser.add_argument("--hours", type=float, help="look back this many hours (--live: 1, --recent: 24)")
     # Lets the servers started in the background exit on their own
     parser.add_argument("--idle-timeout", type=float, help=argparse.SUPPRESS)
     args = parser.parse_args()
@@ -43,9 +47,12 @@ def main() -> int:
     target = args.path.resolve()
     if not target.exists():
         parser.error(f"no such file or folder: {args.path}")
-    if args.recent and not target.is_dir():
-        parser.error("--recent takes a folder")
-    if target.is_dir() and not args.recent and not find_markdown(target):
+    if (args.live or args.recent) and not target.is_dir():
+        parser.error(("--live" if args.live else "--recent") + " takes a folder")
+    if args.live and args.hours is not None and (not math.isfinite(args.hours) or args.hours <= 0):
+        parser.error("--live requires a positive, finite number of hours")
+    # A live map can start before the first file exists, including its background --watch process.
+    if target.is_dir() and not (args.live or args.recent or args.idle_timeout) and not find_markdown(target):
         parser.error(f"no Markdown files under {args.path}")
     # A single file is served with its whole project, so its links to other files work
     root = target if target.is_dir() else project_root(target)
@@ -57,7 +64,12 @@ def main() -> int:
     url = find_server(root) or start_server(root, IDLE_TIMEOUT)
     if url is None:
         parser.exit(1, "snoop: the viewer did not start\n")
-    url += f"/__snoopdoc/recent?hours={args.hours:g}" if args.recent else url_path(root, target)
+    if args.live or args.recent:
+        mode_name = "live" if args.live else "recent"
+        hours = args.hours if args.hours is not None else (LIVE_HOURS if args.live else 24)
+        url += f"/__snoopdoc/{mode_name}?hours={hours:g}"
+    else:
+        url += url_path(root, target)
     if args.no_open:
         print(url)
     else:

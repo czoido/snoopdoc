@@ -1,5 +1,6 @@
 """The live server: what it lets run and whom it answers."""
 
+import json
 import re
 import threading
 from urllib.error import HTTPError
@@ -8,6 +9,8 @@ from urllib.request import Request, urlopen
 
 import pytest
 
+from snoopdoc import recent
+from snoopdoc.render import digest
 from snoopdoc.server import Server, stamp
 
 
@@ -139,3 +142,53 @@ def test_editing_one_repeated_paragraph_does_not_report_a_deletion(server, viewe
     doc.write_text("## First\n\nDone.\n\n## Second\n\nPending.")
     expect(viewer.locator("p.snoopdoc-changed")).to_have_text("Done.")
     expect(viewer.locator(".snoopdoc-removed")).to_have_count(0, timeout=1000)
+
+
+def test_live_map_limits_external_previews(server, tmp_path, tmp_path_factory, monkeypatch):
+    monkeypatch.setattr(recent, "LOG", tmp_path / "cache" / "written.txt")
+    other = tmp_path_factory.mktemp("other").resolve() / "other.md"
+    other.write_text("# Other")
+    preview = "/__snoopdoc/live/preview/" + digest(other)
+    with pytest.raises(HTTPError) as error:
+        get(server, preview)
+    assert error.value.code == 404
+    recent.remember(other.resolve(), "Writer", "abc")
+    with get(server, preview) as response:
+        assert "<h1>Other</h1>" in response.read().decode()
+    with get(server, "/__snoopdoc/live/data?hours=1") as response:
+        graph = json.load(response)
+        assert any(doc["id"] == digest(other) for doc in graph["documents"])
+    for hours in ("nan", "-1", "invalid"):
+        with pytest.raises(HTTPError) as error:
+            get(server, "/__snoopdoc/live/data?hours=" + hours)
+        assert error.value.code == 400
+
+
+def test_live_map_follows_edits_in_the_reader(server, viewer, tmp_path, monkeypatch):
+    from playwright.sync_api import expect
+
+    monkeypatch.setattr(recent, "LOG", tmp_path / "cache" / "written.txt")
+    plan = server.root / "plan.md"
+    plan.write_text("# Plan\n\n[Doc](doc.md)")
+    recent.remember(plan, "Writer", "aaaa")
+    recent.remember(plan, "Reviewer", "bbbb")
+    viewer.goto(server.url + "/__snoopdoc/live")
+    node = viewer.locator(".node").filter(has_text="plan.md")
+    expect(node.locator(".badge")).to_have_text("2")
+    expect(viewer.locator("#edges .writes")).to_have_count(2)
+    expect(viewer.locator("#edges [marker-end]")).to_have_count(1)
+    node.click()
+    reader = viewer.frame_locator("iframe")
+    expect(reader.locator("h1")).to_have_text("Plan")
+    expect(node.locator(".badge")).to_have_count(0)
+    plan.write_text("# Revised plan")
+    recent.remember(plan, "Writer", "aaaa")
+    expect(reader.locator("h1")).to_have_text("Revised plan")
+    expect(viewer.locator("#edges [marker-end]")).to_have_count(0)
+    expect(node.locator(".badge")).to_have_count(0)
+    viewer.locator("#close").click()
+    plan.write_text("# Final plan")
+    recent.remember(plan, "Reviewer", "bbbb")
+    expect(node.locator(".badge")).to_have_text("1")
+    node.click()
+    expect(reader.locator("h1.snoopdoc-changed")).to_have_text("Final plan")

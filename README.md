@@ -29,6 +29,7 @@ Then add the [Claude Code hook](#claude-code-hook) to see what your agent writes
 - **Copy the path.** One click copies the path of the file, to paste it into a prompt or a terminal. Code blocks have their own copy button.
 - **Browse a folder.** A folder opens as a list of its Markdown documents, newest first or by name, and links between documents work.
 - **Find recent work.** `snoop --recent` lists the Markdown changed in the last day, including what agents wrote in other projects.
+- **Watch a live map.** `snoop --live` connects agent sessions to the documents they edit and shows how those documents link to each other.
 - **Outline** for long documents, and **light and dark themes**.
 
 ## Usage
@@ -38,9 +39,21 @@ snoop README.md      # open a file
 snoop                # browse the Markdown in the current folder
 snoop docs/          # browse another folder
 snoop --recent       # see what changed lately, here and in agent sessions
+snoop --live         # follow edits and links in a live map
+snoop --live docs/ --hours 6    # start with the last six hours
 ```
 
 Run `snoop --help` for the other options. The package also installs `snoopdoc` as an alias of `snoop`, in case `snoop` clashes with another command on your system.
+
+## Live map
+
+Run `snoop --live` in a folder, even an empty one. The map follows Markdown saved there in the last hour and edits reported by hooks across projects. Use the time selector to change that window, search by file or agent, or click a session to filter by it. Drag the background to pan and use the wheel or zoom controls to explore.
+
+Arrows follow Markdown links. The map includes directly linked files in the watched folder for context. Dashed lines connect sessions to the files they edited. Larger circles indicate more hook writes, and a pulse marks a new edit. Files detected only by modification time have no agent attribution.
+
+Click a document to read it beside the map and jump to the first pending change where available. Badges count unread hook edits or file versions observed locally in this tab. The reader clears the badge once the pending changes have come into view. Previews from other projects are read-only. Use the open button to view a file in its own project.
+
+For session colors and activity outside the watched folder, use the [Claude Code hook](#claude-code-hook) or the [Codex hook](#codex-hook). To keep everything in one tab, set `SNOOPDOC_HOOK=live` for the hook process. On macOS and Linux, the hook command can be `SNOOPDOC_HOOK=live snoop --hook`. The local cache keeps the last 500 edit events with paths, times, agent labels and hashed session identifiers.
 
 ## Claude Code hook
 
@@ -62,6 +75,21 @@ Add this to `~/.claude/settings.json` to see every Markdown file an agent writes
 Use the full path from `which snoop` if Claude Code runs with a minimal `PATH`.
 
 The hook opens each file once. Later edits update the tab that is already open, and a tab you close stays closed. It ignores Claude Code's own notes under `~/.claude/projects`, and `SNOOPDOC_HOOK=0` turns it off.
+
+## Codex hook
+
+To track Markdown written with `apply_patch`, add this [PostToolUse hook](https://learn.chatgpt.com/docs/hooks) to `~/.codex/config.toml`. This example uses the single-tab mode on macOS and Linux.
+
+```toml
+[[hooks.PostToolUse]]
+matcher = "^apply_patch$"
+
+[[hooks.PostToolUse.hooks]]
+type = "command"
+command = "SNOOPDOC_HOOK=live snoop --hook"
+```
+
+Edits made by shell commands in the watched folder still appear as local changes.
 
 ## How it works
 

@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en" data-theme="$theme">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live · snoopdoc</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#fff, #10151c);
+  --canvas: light-dark(#f8fafc, #0b1017);
+  --dot: light-dark(#dce3eb, #222b38);
+  --ink: light-dark(#1d2735, #e6edf3);
+  --muted: light-dark(#596878, #99a9bb);
+  --line: light-dark(#dfe5ec, #293342);
+  --hover: light-dark(#f1f5f9, #1a2431);
+  --link: light-dark(#71849c, #8499b4);
+  --accent: light-dark(#285fc4, #83b4ff);
+  --read: light-dark(#dce6f6, #263750);
+  --live: light-dark(#128060, #42d4a3);
+  --shadow: 0 2px 6px #101c3010, 0 8px 26px #101c3008;
+  font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: var(--ink);
+  background: var(--bg);
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; height: 100dvh; display: flex; flex-direction: column; }
+button, input, select, a { color: inherit; font: inherit; }
+button, a, select { cursor: pointer; }
+button { border: 0; padding: 0; background: transparent; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
+svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
+header, .bar, .tools, .legend, .summary, .row, .node, .title, .icon, #status { display: flex; align-items: center; }
+header { height: 62px; flex: none; padding: 0 20px; border-bottom: 1px solid var(--line); gap: 16px; }
+.brand { display: flex; align-items: center; gap: 9px; font-size: 19px; font-weight: 720; letter-spacing: -.8px; }
+.brand svg { width: 29px; height: 29px; color: var(--accent); }
+#status { gap: 7px; color: var(--live); font-weight: 600; font-size: 13px; }
+#status::before { content: ""; height: 7px; width: 7px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 12%, transparent); }
+#status.offline { color: light-dark(#ac5300, #ffaa55); }
+#folder { padding-left: 16px; border-left: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+.truncate { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.spacer { flex: 1; }
+.icon { width: 32px; height: 32px; justify-content: center; color: var(--muted); flex: none; border-radius: 7px; }
+.icon:hover, .row:hover, .row.current { background: var(--hover); color: var(--ink); }
+select, input { border: 1px solid var(--line); background: var(--bg); border-radius: 8px; padding: 6px 9px; font-size: 13px; }
+main { display: flex; flex: 1; min-height: 0; position: relative; }
+aside { width: 292px; display: flex; flex-direction: column; border-right: 1px solid var(--line); background: var(--bg); }
+.summary { gap: 8px; padding: 20px 18px 14px; }
+h1, h2, p { margin: 0; }
+h1 { font-size: 16px; letter-spacing: -.25px; }
+#total { color: var(--muted); font-size: 13px; }
+.search { position: relative; margin: 0 16px 13px; }
+.search svg { position: absolute; top: 9px; left: 10px; height: 16px; width: 16px; color: var(--muted); }
+input { width: 100%; padding: 7px 10px 7px 32px; }
+#files { overflow-y: auto; padding: 0 8px 10px; }
+.row { gap: 11px; width: 100%; padding: 11px 10px; border-radius: 8px; text-align: left; }
+.row + .row { margin-top: 2px; }
+.row svg { color: var(--color); width: 21px; height: 21px; flex: none; }
+.row .title { flex: 1; flex-direction: column; align-items: stretch; gap: 2px; min-width: 0; }
+.row strong, #reader strong { font-weight: 600; font-size: 13px; }
+.row small, time, .legend, .caption { color: var(--muted); font-size: 12px; }
+.row .when { display: grid; justify-items: end; gap: 4px; }
+.badge { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px;
+  border-radius: 10px; background: var(--accent); color: var(--bg); font-size: 11px; font-weight: 650; }
+#linked { margin: 16px 10px 6px; color: var(--muted); font-size: 12px; font-weight: 600; }
+#map { position: relative; flex: 1; min-width: 0; overflow: hidden; isolation: isolate;
+  background: radial-gradient(circle, var(--dot) .85px, transparent 1px) 0 0 / 19px 19px, var(--canvas);
+  touch-action: none; cursor: grab; }
+#map.dragging { cursor: grabbing; }
+#world { position: absolute; inset: 0; transform-origin: 0 0; user-select: none; }
+#edges { position: absolute; inset: 0; overflow: visible; width: 100%; height: 100%; pointer-events: none; }
+#edges path { fill: none; stroke-width: 1.7; }
+#edges .writes { stroke-dasharray: 4 6; }
+.node { position: absolute; width: 186px; flex-direction: column; gap: 7px; transform: translateX(-50%); border-radius: 12px; }
+.core { display: grid; place-items: center; width: var(--size); height: var(--size); position: relative; border-radius: 50%;
+  border: 2px solid var(--color); background: color-mix(in srgb, var(--color) 8%, var(--bg)); color: var(--color);
+  box-shadow: 0 0 0 5px var(--bg), 0 0 0 6px var(--line), var(--shadow); }
+.core svg { height: 48%; width: 48%; }
+.node .badge { position: absolute; top: -6px; right: -8px; box-shadow: 0 0 0 2px var(--bg); }
+.node .label { max-width: 100%; padding: 2px 6px; border-radius: 6px; font-weight: 600; font-size: 14px; background: var(--canvas); }
+.node .caption { max-width: 100%; line-height: 1.25; margin-top: -6px; padding: 0 4px; background: var(--canvas); }
+.node.context .core { border-style: dashed; background: var(--bg); }
+.node.agent .core { border-radius: 15px; background: var(--color); color: var(--bg); border: 0; }
+.node.agent .label { color: var(--color); }
+.node:hover .core, .node.current .core, .node:focus-visible .core {
+  box-shadow: 0 0 0 4px var(--bg), 0 0 0 7px color-mix(in srgb, var(--color) 55%, transparent);
+}
+.node.dim, #edges .dim { opacity: .18; }
+.node .marks { display: flex; gap: 2px; position: absolute; bottom: -5px; }
+.marks i { width: 10px; height: 10px; border-radius: 50%; border: 1px solid var(--bg); }
+@keyframes pulse { from { transform: scale(1); opacity: .65; } to { transform: scale(1.7); opacity: 0; } }
+@media (prefers-reduced-motion: no-preference) {
+  .pulse .core::before { content: ""; position: absolute; inset: -5px; border: 2px solid var(--color); border-radius: inherit; animation: pulse 1.2s ease-out 2 forwards; }
+}
+.legend, .tools { position: absolute; z-index: 1; cursor: auto; padding: 4px; border: 1px solid var(--line);
+  border-radius: 10px; background: var(--bg); box-shadow: var(--shadow); }
+.legend { left: 18px; top: 18px; padding: 9px 13px; gap: 14px; flex-wrap: wrap; max-width: calc(100% - 36px); }
+.legend span { display: flex; align-items: center; gap: 6px; }
+.legend .dash { width: 21px; border-top: 2px dashed var(--muted); }
+.legend svg { width: 22px; }
+.tools { bottom: 18px; right: 18px; gap: 2px; }
+#zoom { font-size: 12px; font-variant-numeric: tabular-nums; min-width: 49px; text-align: center; color: var(--muted); }
+#fit { margin-left: 4px; border-left: 1px solid var(--line); border-radius: 0 6px 6px 0; }
+#empty { position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); text-align: center; width: min(340px,85%); cursor: auto; }
+#empty svg { width: 48px; height: 48px; color: var(--accent); stroke-width: 1.2; margin-bottom: 8px; }
+h2 { font-size: 19px; letter-spacing: -.4px; }
+#empty p { margin: 8px 0; color: var(--muted); }
+#empty button { color: var(--accent); font-weight: 600; margin-top: 9px; }
+#reader { width: 52%; min-width: 420px; border-left: 1px solid var(--line); display: flex; flex-direction: column; background: var(--bg); }
+.bar { gap: 8px; padding: 8px 12px 8px 18px; border-bottom: 1px solid var(--line); }
+iframe { flex: 1; width: 100%; border: 0; background: var(--bg); }
+main.reading aside, #toggle { display: none; }
+@media (max-width: 800px) {
+  header { gap: 10px; height: 54px; padding: 0 10px; }
+  .brand { font-size: 17px; gap: 6px; }
+  .brand svg { width: 23px; }
+  #folder { display: none; }
+  #toggle { display: flex; }
+  aside { display: none; position: absolute; z-index: 2; inset: 0 auto 0 0; width: min(320px,100%); box-shadow: var(--shadow); }
+  main.listing aside { display: flex; }
+  #reader { position: absolute; z-index: 3; inset: 0; width: 100%; min-width: 0; }
+  .legend { top: 10px; left: 10px; }
+  .tools { bottom: 10px; right: 10px; }
+}
+@media (max-width: 430px) { header { gap: 6px; } .brand svg { display: none; } select { padding: 6px; } }
+</style>
+</head>
+<body>
+<header>
+  <button class="icon" id="toggle" aria-label="Toggle documents" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+  <div class="brand"><svg viewBox="0 0 28 28"><path d="M2 14Q14 -2 26 14Q14 30 2 14Z"/><circle cx="14" cy="14" r="5"/><circle cx="14" cy="14" r="1.5" fill="currentColor"/></svg>snoopdoc</div>
+  <span id="status" role="status">Live</span>
+  <span class="truncate" id="folder"></span>
+  <div class="spacer"></div>
+  <select id="hours" aria-label="Activity window">
+    <option value="0.25">Last 15 min</option><option value="1">Last hour</option>
+    <option value="6">Last 6 hours</option><option value="24">Last 24 hours</option>
+  </select>
+  <button class="icon" id="theme" title="Switch theme" aria-label="Switch theme"><svg viewBox="0 0 24 24"><path d="M20 14A9 9 0 0 1 10 4a9 9 0 1 0 10 10Z"/></svg></button>
+</header>
+<main>
+  <aside>
+    <div class="summary"><h1>Documents</h1><span id="total"></span></div>
+    <label class="search"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 5 5"/></svg>
+      <input id="search" type="search" placeholder="Find a file or agent" aria-label="Find a file or agent">
+    </label>
+    <div id="files"></div>
+  </aside>
+  <section id="map" aria-label="Live document map">
+    <div class="legend" hidden>
+      <span id="agent-key"><i class="dash"></i>Edited by</span>
+      <span id="link-key"><svg viewBox="0 0 24 18"><path d="M1 9h20m-5-5 5 5-5 5"/></svg>Links to</span>
+      <span id="unread-key"><b class="badge">1</b>Unread edits</span>
+    </div>
+    <div id="world">
+      <svg id="edges" aria-hidden="true"><defs><marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M1 1L6 3L1 5" stroke="var(--link)"/></marker></defs><g></g></svg>
+      <div id="nodes"></div>
+    </div>
+    <div id="empty" hidden>
+      <svg viewBox="0 0 48 48"><path d="m11 31 12-15 13 14M15 35h17"/><circle cx="24" cy="12" r="5"/><circle cx="10" cy="35" r="5"/><circle cx="38" cy="35" r="5"/></svg>
+      <h2></h2><p></p><button></button>
+    </div>
+    <div class="tools" hidden>
+      <button class="icon" id="minus" aria-label="Zoom out" title="Zoom out"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+      <span id="zoom"></span>
+      <button class="icon" id="plus" aria-label="Zoom in" title="Zoom in"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg></button>
+      <button class="icon" id="fit" aria-label="Fit graph" title="Fit graph"><svg viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></svg></button>
+    </div>
+  </section>
+  <section id="reader" hidden>
+    <div class="bar"><strong id="filename" class="truncate"></strong><span class="spacer"></span>
+      <a class="icon" id="open" title="Open in browser tab" aria-label="Open in browser tab" target="_blank" rel="noopener"><svg viewBox="0 0 24 24"><path d="M13 4h7v7m0-7L10 14m-1-9H5v14h14v-4"/></svg></a>
+      <button class="icon" id="close" title="Close document (Esc)" aria-label="Close document"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
+    </div>
+    <iframe title="Document preview"></iframe>
+  </section>
+</main>
+<script nonce="$nonce">
+$script
+</script>
+</body>
+</html>

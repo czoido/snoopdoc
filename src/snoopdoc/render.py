@@ -6,9 +6,11 @@ import os
 import re
 import subprocess
 import textwrap
+from html.parser import HTMLParser
 from pathlib import Path
 from string import Template
 from typing import Callable, Dict, List, Optional, Tuple
+from urllib.parse import unquote as url_unquote, urlsplit
 
 import cmarkgfm
 
@@ -97,6 +99,51 @@ def markdown_to_html(text: str) -> str:
     return table + ALERT.sub(alert_title, cmarkgfm.markdown_to_html_with_extensions(text, OPTIONS, EXTENSIONS))
 
 
+class _DocumentLinks(HTMLParser):
+    """Collect anchors from rendered Markdown, including reference links and raw HTML."""
+
+    def __init__(self):
+        super().__init__()
+        self.hrefs = []
+        self.code_depth = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ("pre", "code"):
+            self.code_depth += 1
+        if tag == "a" and not self.code_depth:
+            href = dict(attrs).get("href")
+            if href:
+                self.hrefs.append(href)
+
+    def handle_endtag(self, tag):
+        if tag in ("pre", "code") and self.code_depth:
+            self.code_depth -= 1
+
+
+def markdown_links(source: Path, body: str) -> List[Path]:
+    """Unique relative Markdown links in reading order. The caller selects targets in the graph."""
+    parser = _DocumentLinks()
+    parser.feed(body)
+    parser.close()
+    source = source.resolve()
+    links = {}
+    for href in parser.hrefs:
+        try:
+            url = urlsplit(href.strip())
+            relative = url_unquote(url.path, errors="strict")
+            if url.scheme or url.netloc or relative.startswith(("/", "\\")):
+                continue
+            path = Path(relative)
+            if path.anchor or path.suffix.lower() not in MARKDOWN_SUFFIXES:
+                continue
+            target = (source.parent / path).resolve()
+        except (ValueError, OSError, RuntimeError):  # Malformed URL, invalid path or symlink loop
+            continue
+        if target != source:
+            links[target] = None
+    return list(links)
+
+
 def task_positions(text: str) -> List[Tuple[int, int]]:
     """Line and column, from 1, of the marker of each task list item in ``text``, in the order of their checkboxes."""
     # Front matter gives way to as many blank lines, so the lines after it keep their numbers
@@ -111,7 +158,7 @@ def digest(path: Path) -> str:
 
 
 def page(title: str, body: str, nav: str = "", live: str = "", source: str = "", theme: str = "auto",
-         nonce: str = "", committed: str = "") -> str:
+         nonce: str = "", committed: str = "", version: str = "") -> str:
     """An HTML page around a rendered ``body``, whose scripts carry ``nonce``.
 
     ``source`` is the Markdown file or the folder the page shows, for its copy path button.
@@ -126,6 +173,7 @@ def page(title: str, body: str, nav: str = "", live: str = "", source: str = "",
         live=live,
         source=html.escape(source),
         source_name=html.escape(Path(source).name),
+        version=html.escape(version),
         committed=f'<template id="snoopdoc-committed">\n{committed}</template>' if committed else "",
     )
 

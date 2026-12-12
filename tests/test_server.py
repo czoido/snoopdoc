@@ -371,3 +371,38 @@ def test_live_project_focus_survives_updates_and_fit_restores_overview(server, v
     expect(zoom).not_to_have_text(focused)
     for project_area in viewer.locator(".project-area").all():
         expect(project_area).to_be_in_viewport(ratio=0.999)
+
+
+def test_live_hover_ignores_quick_passes_and_keeps_files_visible(server, viewer, live_files):
+    from playwright.sync_api import expect
+
+    (server.root / "plan.md").write_text("[Doc](doc.md)")
+    (server.root / "notes.md").write_text("# Notes")
+    viewer.clock.install(time="2026-01-01T00:00:00Z")
+    viewer.clock.pause_at("2026-01-01T00:00:01Z")
+    viewer.goto(server.url + "/__snoopdoc/live")
+    plan = viewer.locator("#files .row").filter(has_text="plan.md")
+    notes = viewer.locator(".node").filter(has_text="notes.md")
+    active = viewer.locator("#edges .active")
+    background = viewer.locator("#folder")
+
+    plan.hover()
+    viewer.clock.run_for(50)
+    background.hover()
+    viewer.clock.run_for(100)
+    expect(active).to_have_count(0)
+
+    plan.hover()
+    viewer.clock.run_for(300)
+    expect(active).to_have_count(1)
+    expect(notes).to_have_css("opacity", "1")
+    notes.hover()
+    viewer.clock.run_for(50)
+    expect(active).to_have_count(1)
+    viewer.clock.run_for(300)
+    expect(viewer.locator(".node.current")).to_contain_text("notes.md")
+    background.hover()
+    viewer.clock.run_for(50)
+    expect(viewer.locator(".node.current")).to_contain_text("notes.md")
+    viewer.clock.run_for(300)
+    expect(viewer.locator(".node.current")).to_have_count(0)

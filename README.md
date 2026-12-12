@@ -6,7 +6,7 @@
 
 Coding agents write a lot of Markdown: plans, specs, notes and docs. snoopdoc lets you read it while it is being written. Connect it to Claude Code and every Markdown file the agent writes opens in a browser tab, looking as it would on GitHub. The page updates while the agent keeps editing and highlights what changed, so you can follow the agent's work without reading diffs.
 
-You can also open any Markdown file or folder yourself.
+You can also open any Markdown file or folder yourself. To follow several agents across projects, [see the live map in action](#live-map).
 
 ## Quick start
 
@@ -49,7 +49,11 @@ Run `snoop --help` for the other options. The package also installs `snoopdoc` a
 
 ## Live map
 
-Run `snoop --live` from any folder, even an empty one. The map starts with Markdown from the last hour. Use **File types** to add PDFs, Python, notebooks, web files, configuration, tables or images. Choose **Only** beside a group to focus on it, or **All files** to include other formats and files without extensions. The URL keeps your time window and filters.
+Run `snoop --live` from any folder, even an empty one. The map starts with Markdown from the last hour. This demo uses `snoop --live --all` with simulated Codex and Claude Code edits in two projects.
+
+![The live map zooms into a project, highlights a Python script's file references and shows a sales report updating beside the map.](https://raw.githubusercontent.com/mrmumei/snoopdoc/644594bc4df899bbccb1ef230f9ab6be0596bbba/snoop-live-0.2.0.gif)
+
+Use **File types** to add PDFs, Python, notebooks, web files, configuration, tables or images. Choose **Only** beside a group to focus on it, or **All files** to include other formats and files without extensions. The URL keeps your time window and filters.
 
 ### How files appear
 

@@ -220,13 +220,15 @@ function toggleList(show) {
 }
 
 function selectDocument(doc) {
+  clearTimeout(hoverTimer);
+  hovered = null;
   selected = doc?.id || null;
   $("#filename").textContent = doc ? doc.project + "/" + doc.path : frame.contentDocument.title;
   $("#open").href = doc ? urlFor(doc) : frame.contentWindow.location.href;
   const separate = doc?.external && doc.group === "Markdown";
   if (separate) $("#open").href = "/__snoopdoc/show?id=" + doc.id;
   $("#open").target = separate ? "_self" : "_blank";
-  for (const node of nodes.values()) node.button.classList.toggle("current", node.id === selected);
+  highlight();
 }
 
 function openDocument(doc) {
@@ -243,7 +245,7 @@ function closeDocument() {
   frame.src = "about:blank";
   const button = nodes.get(selected)?.button;
   selected = null;
-  button?.classList.remove("current");
+  highlight();
   button?.focus({preventScroll: true});
 }
 
@@ -318,22 +320,46 @@ function fileRow(doc) {
   if (doc.count) when.append(badge(doc.count));
   row.append(icon(doc.group), title, when);
   row.onclick = () => openDocument(doc);
-  row.onpointerenter = () => highlight(doc.id);
-  row.onpointerleave = () => highlight(null);
+  watchHover(row);
   return row;
 }
 
-function highlight(id) {
-  const related = new Set([id]);
+// A quick pass over files should not redraw the connections. Share the delay across
+// the list and the map so moving directly between targets skips the unhighlighted state.
+let hovered = null, hoverTimer;
+function watchHover(button) {
+  button.onpointerenter = event => {
+    if (event.pointerType !== "touch" && !drag) queueHover(button.dataset.id);
+  };
+  button.onpointerleave = () => queueHover(null);
+}
+
+function queueHover(id) {
+  clearTimeout(hoverTimer);
+  if (id === hovered) return;
+  hoverTimer = setTimeout(() => {
+    hovered = id;
+    highlight();
+  }, id ? 160 : 220);
+}
+
+function highlight() {
+  if (!nodes.has(hovered)) hovered = null;
+  const id = hovered || (nodes.has(selected) ? selected : null);
+  const related = new Set();
   for (const edge of edges) {
     const connected = edge.from.id === id || edge.to.id === id;
+    edge.line.classList.toggle("active", connected);
     edge.line.classList.toggle("dim", !!id && !connected);
     if (connected) {
       related.add(edge.from.id);
       related.add(edge.to.id);
     }
   }
-  for (const node of nodes.values()) node.button.classList.toggle("dim", !!id && !related.has(node.id));
+  for (const node of nodes.values()) {
+    node.button.classList.toggle("current", node.id === selected || node.id === hovered);
+    node.button.classList.toggle("related", related.has(node.id));
+  }
 }
 
 function addNode(id, label, caption, color, size, agent, doc) {
@@ -353,7 +379,6 @@ function addNode(id, label, caption, color, size, agent, doc) {
     };
   } else {
     button.title = describe(doc);
-    button.classList.toggle("current", id === selected);
     button.classList.toggle("context", doc.context);
     button.classList.toggle("pulse", doc.pulse);
     doc.pulse = false;
@@ -369,8 +394,7 @@ function addNode(id, label, caption, color, size, agent, doc) {
     }
     button.onclick = () => openDocument(doc);
   }
-  button.onpointerenter = () => highlight(id);
-  button.onpointerleave = () => highlight(null);
+  watchHover(button);
   $("#nodes").append(button);
   nodes.set(id, {id, button, color, size, agent});
 }
@@ -625,6 +649,7 @@ function draw() {
     for (const edit of doc.sessions) connect(nodes.get(doc.projectId + ":" + edit.session), nodes.get(doc.id));
     for (const id of doc.links) if (nodes.has(id)) connect(nodes.get(doc.id), nodes.get(id));
   }
+  highlight();
   position();
   markProject(projects.has(focusedProject) ? focusedProject : null);
   preserveView(previous);

@@ -62,7 +62,9 @@ Hooks record all supported writes regardless of the current view. The local cach
 
 Dashed lines connect sessions to files they edited. Arrows point to local Markdown links and images, Python imports and literal paths such as `read_csv("sales.csv")`, and relative JavaScript or TypeScript imports. References are static. The map never runs the source code. Direct references in the watched folder can appear as context outside the time window if they match the file filter.
 
-Search by file or agent, click a session to filter by it, drag to pan or use the wheel to zoom. Click a file to open the reader beside the map. Badges count unread hook edits or file versions observed locally in this tab. The reader clears the badge after showing the changes. Markdown supports change highlighting. Previews from other projects are read-only.
+Click a project name in the file list to center its files and agents on the map. This keeps the other projects in the list. Live updates preserve your zoom. Use **Fit graph** to see all projects again. You can also search by file or agent, click a session to filter by it, drag to pan or use the wheel to zoom.
+
+Click a file to open the reader beside the map. Badges count unread hook edits or file versions observed locally in this tab. The reader clears the badge after showing the changes. Markdown supports change highlighting. Previews from other projects are read-only.
 
 PDFs use the browser viewer. Code, images, notebook sources and Word text open inline. Tables show up to 100 rows and 24 columns, with the first sheet for Excel. Install `uv tool install 'snoopdoc[parquet]'` for Parquet previews. Text previews are limited to 1 MiB and Office and Parquet previews to 16 MiB. Other binary files show basic file information.
 

@@ -329,3 +329,45 @@ def test_live_map_preserves_zoom_and_focus_on_updates(server, viewer, live_files
     expect(viewer.locator("#zoom")).to_have_text(zoom)
     viewer.locator("#fit").click()
     expect(viewer.locator("#zoom")).not_to_have_text(zoom)
+
+
+def test_live_project_focus_survives_updates_and_fit_restores_overview(server, viewer, live_files, tmp_path_factory):
+    from playwright.sync_api import expect
+
+    other = tmp_path_factory.mktemp("reports").resolve()
+    report = other / "report.md"
+    report.write_text("# Report")
+    recent.remember(report, "Writer", "aaaa")
+    viewer.emulate_media(reduced_motion="reduce")
+    viewer.goto(server.url + "/__snoopdoc/live")
+    project = viewer.get_by_role("button", name=f"Focus project {other.name}")
+    expect(project).to_be_visible()
+    zoom = viewer.locator("#zoom")
+    overview = zoom.inner_text()
+    project.press("Enter")
+    expect(project).to_have_attribute("aria-current", "true")
+    area = viewer.locator(".project-area[aria-current=true]")
+    expect(area).to_have_text(other.name)
+    expect(area).to_be_in_viewport(ratio=0.999)
+    region, canvas = area.bounding_box(), viewer.locator("#map").bounding_box()
+    for axis, size in (("x", "width"), ("y", "height")):
+        center = canvas[axis] + canvas[size] / 2
+        assert region[axis] + region[size] / 2 == pytest.approx(center, abs=12)
+    focused = zoom.inner_text()
+    assert int(focused.rstrip("%")) > int(overview.rstrip("%"))
+    expect(viewer.locator("#files .row")).to_have_count(2)
+    expect(viewer.locator("#reader")).to_be_hidden()
+
+    plan = server.root / "plan.md"
+    plan.write_text("[Doc](doc.md)")
+    recent.remember(plan, "Reviewer", "bbbb")
+    expect(viewer.locator("#files .row")).to_have_count(3)
+    expect(zoom).to_have_text(focused)
+    expect(area).to_have_text(other.name)
+    expect(area).to_be_in_viewport(ratio=0.999)
+
+    viewer.get_by_role("button", name="Fit graph").click()
+    expect(area).to_have_count(0)
+    expect(zoom).not_to_have_text(focused)
+    for project_area in viewer.locator(".project-area").all():
+        expect(project_area).to_be_in_viewport(ratio=0.999)

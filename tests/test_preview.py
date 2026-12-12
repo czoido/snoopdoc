@@ -21,14 +21,18 @@ def test_source_is_escaped(tmp_path, extension, language):
     assert "<script>" not in body
 
 
-def test_delimited_tables(tmp_path):
+@pytest.mark.parametrize("newline", ["\n", "\r\n"], ids=["LF", "CRLF"])
+def test_csv_preserves_quoted_newlines(tmp_path, newline):
     source = tmp_path / "data.csv"
-    source.write_text('name,text\n"A,B","<b>\nline two"\n' + "a,b\n" * MAX_ROWS, encoding="utf-8-sig")
+    source.write_text('name,text\n"A,B","<b>\nline two"\n' + "a,b\n" * MAX_ROWS, encoding="utf-8-sig", newline=newline)
     body = preview_body(source)
     assert "<th>name</th>" in body
-    assert "<td>A,B</td><td>&lt;b&gt;\nline two</td>" in body
+    assert f"<td>A,B</td><td>&lt;b&gt;{newline}line two</td>" in body
     assert body.count("<tr>") == MAX_ROWS + 1
     assert "sample" in body
+
+
+def test_tsv_column_limit(tmp_path):
     source = tmp_path / "data.tsv"
     source.write_text("α\t" * MAX_COLUMNS + "last", encoding="utf-16")
     body = preview_body(source)

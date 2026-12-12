@@ -203,8 +203,7 @@ li > details, details > ul { margin-bottom: 0; }
   .snoopdoc-lang { right: 44px; }
 }
 
-/* Blocks changed since the tab last showed the page get a tint that holds for a moment and then fades,
-   and a button leads to those out of view */
+/* Changes get a tint as they come into view. A button leads to those still out of view. */
 @keyframes snoopdoc-changed {
   from, 40% {
     background-color: var(--changed);
@@ -213,6 +212,20 @@ li > details, details > ul { margin-bottom: 0; }
   }
 }
 .snoopdoc-changed { animation: snoopdoc-changed 6s ease-in; }
+.snoopdoc-removed {
+  display: block;
+  margin: 8px 0;
+  padding: 3px 8px;
+  font-size: 13px;
+  color: var(--hl-keyword);
+  background: var(--hl-deletion-bg);
+  border-left: 3px solid currentColor;
+}
+@keyframes snoopdoc-removed {
+  from, 70% { opacity: 1; }
+  to { opacity: 0; }
+}
+.snoopdoc-removed.snoopdoc-changed { animation-name: snoopdoc-removed; }
 .snoopdoc-changes {
   position: fixed;
   bottom: 16px;
@@ -228,7 +241,7 @@ li > details, details > ul { margin-bottom: 0; }
   box-shadow: 0 2px 8px rgb(0 0 0 / .25);
   cursor: pointer;
 }
-@media print { .snoopdoc-changes { display: none; } }
+@media print { .snoopdoc-changes, .snoopdoc-removed { display: none; } }
 
 /* "On this page": a collapsed list under the title, or a column beside the text when the window has room for it */
 .snoopdoc-outline { font-size: 13px; line-height: 1.4; }
@@ -270,14 +283,14 @@ $body
 $committed
 </div>
 <script nonce="$nonce">
-// Changes, for pages of one file: a block that is new or different from the last time this tab showed the page, or
-// from the last commit the first time, gets tinted as it comes into view. List items count as blocks of their own,
-// Mermaid diagrams don't count. Runs first, as the scripts below rewrite the DOM it fingerprints.
+// Compare with what the reader has seen in this tab, starting from the last commit when available.
+// Fingerprint before the scripts below rewrite the DOM. Count list items separately and skip Mermaid.
 if (/\.(md|markdown)$$/i.test(document.querySelector(".snoopdoc-path").dataset.path)) {
   const blocksOf = (parent) => [...parent.children]
     .filter((block) => !block.matches(".snoopdoc-nav, pre:has(> code.language-mermaid)"))
     .flatMap((block) => (block.matches("ul, ol") ? [...block.children] : [block]));
-  const blocks = blocksOf(document.querySelector(".markdown-body"));
+  const article = document.querySelector(".markdown-body");
+  const blocks = blocksOf(article);
   const fingerprint = (text) => {
     let hash = 2166136261;  // FNV-1a
     for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
@@ -288,19 +301,75 @@ if (/\.(md|markdown)$$/i.test(document.querySelector(".snoopdoc-path").dataset.p
   let before = null;
   try {
     before = JSON.parse(sessionStorage.getItem(key));
-    sessionStorage.setItem(key, JSON.stringify(prints));
-  } catch {}  // storage blocked: nothing to compare with
+  } catch {}  // Storage may be blocked.
   const committed = document.getElementById("snoopdoc-committed");
-  if (!before && committed) before = blocksOf(committed.content).map((block) => fingerprint(block.outerHTML));
+  if (!Array.isArray(before)) {
+    before = committed ? blocksOf(committed.content).map((block) => fingerprint(block.outerHTML)) : prints;
+  }
 
-  // Counted, so a block repeated one more time than before also shows
-  const left = new Map();
-  for (const print of before || []) left.set(print, (left.get(print) || 0) + 1);
-  const unseen = new Set(before ? blocks.filter((block, i) => {
-    const count = left.get(prints[i]);
-    if (count) left.set(prints[i], count - 1);
-    return !count;
-  }) : []);
+  // For repeated text, prefer the copy with the same neighbour. Then match any remaining
+  // occurrences in order, so moving a block alone still doesn't count as a change.
+  const matches = new Map();
+  const kept = new Set();
+  const matchBy = (keyOf) => {
+    const positions = new Map();
+    for (let i = before.length - 1; i >= 0; i--) {
+      if (kept.has(i)) continue;
+      const key = keyOf(before, i);
+      if (!positions.has(key)) positions.set(key, []);
+      positions.get(key).push(i);
+    }
+    for (let i = 0; i < prints.length; i++) {
+      if (matches.has(i)) continue;
+      const index = positions.get(keyOf(prints, i))?.pop();
+      if (index === undefined) continue;
+      matches.set(i, index);
+      kept.add(index);
+    }
+  };
+  matchBy((list, i) => list[i - 1] + "/" + list[i]);
+  matchBy((list, i) => list[i] + "/" + list[i + 1]);
+  matchBy((list, i) => list[i]);
+
+  // Store only fingerprints. Until a change comes into view, keep its previous contents in the
+  // comparison for the next reload. An insertion used to be empty and a deletion becomes empty.
+  const baseline = [];
+  const unseen = new Map();
+  const track = (element, previous, current) => {
+    const slot = baseline.push(previous) - 1;
+    unseen.set(element, () => { baseline[slot] = current; });
+  };
+  let start = 0, oldStart = 0;
+  for (let i = 0; i <= blocks.length; i++) {
+    const oldEnd = i === blocks.length ? before.length : matches.get(i);
+    if (oldEnd === undefined) continue;
+
+    // Between two matches, pair replacements first. Only the surplus old blocks were removed.
+    const old = before.slice(oldStart, oldEnd).filter((_, j) => !kept.has(oldStart + j));
+    const count = i - start;
+    for (let j = 0; j < count; j++) {
+      track(blocks[start + j], old[j] ?? [], prints[start + j]);
+    }
+    if (old.length > count) {
+      const removed = old.slice(count);
+      const marker = document.createElement(blocks[i]?.matches("li") ? "li" : "div");
+      marker.className = "snoopdoc-removed";
+      marker.textContent = removed.length + (removed.length === 1 ? " block removed" : " blocks removed");
+      marker.addEventListener("animationend", () => marker.remove());
+      if (blocks[i]) blocks[i].before(marker);
+      else article.append(marker);
+      track(marker, removed, []);
+    }
+    if (i < blocks.length) baseline.push(prints[i]);
+    start = i + 1;
+    oldStart = Math.max(oldStart, oldEnd + 1);
+  }
+  const save = () => {
+    try {
+      sessionStorage.setItem(key, JSON.stringify(baseline.flat()));
+    } catch {}  // The current page still works without storage.
+  };
+  save();
 
   // Hidden until the observer has taken out the changes already in view
   const button = document.createElement("button");
@@ -308,26 +377,35 @@ if (/\.(md|markdown)$$/i.test(document.querySelector(".snoopdoc-path").dataset.p
   button.type = "button";
   button.hidden = true;
   const update = () => {
-    const next = unseen.values().next().value;
+    const next = unseen.keys().next().value;
     button.hidden = !next;
     if (next) {
       const arrow = next.getBoundingClientRect().top < 0 ? "↑" : "↓";
       button.textContent = arrow + " " + unseen.size + (unseen.size === 1 ? " change" : " changes");
     }
   };
-  button.addEventListener("click", () => unseen.values().next().value?.scrollIntoView({ behavior: "smooth", block: "center" }));
+  button.addEventListener("click", () => unseen.keys().next().value?.scrollIntoView({ behavior: "smooth", block: "center" }));
   document.body.append(button);
 
   const observer = new IntersectionObserver((entries) => {
+    if (document.hidden) return;
     for (const entry of entries) {
-      if (!entry.isIntersecting) continue;
+      if (!entry.isIntersecting || !unseen.has(entry.target)) continue;
       entry.target.classList.add("snoopdoc-changed");
+      unseen.get(entry.target)();
       unseen.delete(entry.target);
       observer.unobserve(entry.target);
     }
+    save();
     update();
   });
-  for (const block of unseen) observer.observe(block);
+  const observe = () => {
+    observer.disconnect();
+    if (document.hidden) return;
+    for (const block of unseen.keys()) observer.observe(block);
+  };
+  document.addEventListener("visibilitychange", observe);
+  observe();
   addEventListener("scroll", update, { passive: true });
 }
 </script>

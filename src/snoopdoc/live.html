@@ -87,8 +87,14 @@ input { width: 100%; padding: 7px 10px 7px 32px; }
 .row .when { display: grid; justify-items: end; gap: 4px; }
 .badge { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px;
   border-radius: 10px; background: var(--accent); color: var(--bg); font-size: 11px; font-weight: 650; }
-.project-title { margin: 12px 10px 4px; color: var(--muted); font-size: 12px; font-weight: 600; }
-.project-title:first-child { margin-top: 2px; }
+.project-title { margin: 10px 0 2px; color: var(--muted); font-size: 13px; font-weight: 600; }
+.project-title:first-child { margin-top: 0; }
+.project-title button { display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  width: 100%; padding: 7px 10px; border-radius: 8px; }
+.project-title svg { width: 16px; height: 16px; flex: none; }
+.project-title button:hover { color: var(--ink); background: var(--hover); }
+.project-title button[aria-current=true] { color: var(--accent); background: var(--read); }
+.project-area[aria-current=true] { color: var(--accent); border-color: var(--accent); }
 .project-area { position: absolute; border: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 60%, transparent);
   padding: 12px 16px; border-radius: 22px; color: var(--muted); font-size: 14px; font-weight: 600; }
 #map { position: relative; flex: 1; min-width: 0; overflow: hidden; isolation: isolate;

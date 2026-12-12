@@ -16,6 +16,7 @@ let nodes = new Map();
 const edges = [];
 const unread = new Map();
 let selected = null;
+let focusedProject = null;
 let loaded = false;
 
 function element(tag, className, text) {
@@ -283,6 +284,21 @@ frame.addEventListener("load", () => {
 });
 document.addEventListener("visibilitychange", markRead);
 
+function projectHeading({project, projectId}) {
+  const heading = element("h2", "project-title");
+  const button = element("button", "");
+  button.dataset.project = projectId;
+  button.title = "Focus project " + project;
+  button.setAttribute("aria-label", button.title);
+  button.append(element("span", "truncate", project), $("#fit svg").cloneNode(true));
+  button.onclick = () => {
+    toggleList(false);
+    focusProject(projectId);
+  };
+  heading.append(button);
+  return heading;
+}
+
 function fileRow(doc) {
   const row = element("button", "row");
   row.dataset.id = doc.id;
@@ -398,6 +414,7 @@ function layout(docs, agents, offset, grouped) {
       const column = group.slice(start, start + height);
       column.forEach((id, i) => {
         const node = nodes.get(id);
+        node.projectId = docs[0].projectId;
         const offset = i - (column.length - 1) / 2;
         node.x = portrait ? offset * 196 : level * 235;
         node.y = portrait ? level * 145 : offset * 148;
@@ -416,6 +433,7 @@ function layout(docs, agents, offset, grouped) {
     point.y += offset - y;
   }
   const area = element("div", "project-area truncate", docs[0].project);
+  area.dataset.project = docs[0].projectId;
   Object.assign(area.style, {left: -(width / 2 + 105) + "px", top: (offset - 83) + "px",
     width: (width + 210) + "px", height: (height + 183) + "px"});
   $("#projects").append(area);
@@ -440,18 +458,36 @@ function position() {
 
 let scale = 1, left = 0, topOffset = 0;
 function transform() {
+  for (const animation of world.getAnimations()) animation.cancel();
   world.style.transform = "translate(" + left + "px," + topOffset + "px) scale(" + scale + ")";
   $("#zoom").textContent = Math.round(scale * 100) + "%";
 }
 
-function fit(rescale = true) {
-  if (!nodes.size || !map.clientWidth) return;
-  const points = [...nodes.values()];
+function markProject(projectId) {
+  focusedProject = projectId;
+  for (const item of document.querySelectorAll("[data-project]")) {
+    item.setAttribute("aria-current", item.dataset.project === projectId);
+  }
+}
+
+function focusProject(projectId) {
+  markProject(projectId);
+  const start = getComputedStyle(world).transform;
+  fit({projectId});
+  if (matchMedia("(prefers-reduced-motion: no-preference)").matches) {
+    world.animate([{transform: start}, {transform: world.style.transform}], {duration: 240, easing: "ease-out"});
+  }
+}
+
+function fit({projectId = null, rescale = true} = {}) {
+  const points = [...nodes.values()].filter(node => !projectId || node.projectId === projectId);
+  if (!points.length || !map.clientWidth) return;
   const xs = points.map(n => n.x), ys = points.map(n => n.y);
   const x = Math.min(...xs), y = Math.min(...ys);
   const width = Math.max(...xs) - x, height = Math.max(...ys) - y;
   if (rescale) {
-    scale = Math.min(1.15, (map.clientWidth - 28) / (width + 210), Math.max(120, map.clientHeight - 130) / (height + 195));
+    scale = Math.min(projectId ? 2 : 1.15, (map.clientWidth - 28) / (width + 210),
+                     Math.max(120, map.clientHeight - 130) / (height + 195));
   }
   left = map.clientWidth / 2 - (x + width / 2) * scale;
   topOffset = map.clientHeight / 2 - (y + height / 2 + 14) * scale;
@@ -487,7 +523,7 @@ function preserveView(previous) {
     transform();
   } else {
     // Fit only the first nonempty view. A new filter can replace every node.
-    fit(!viewWidth);
+    fit({projectId: focusedProject, rescale: !viewWidth});
   }
   viewWidth = width;
   viewHeight = height;
@@ -522,7 +558,7 @@ map.addEventListener("wheel", event => {
 }, {passive: false});
 $("#plus").onclick = () => zoom(1.25);
 $("#minus").onclick = () => zoom(.8);
-$("#fit").onclick = () => fit();
+$("#fit").onclick = () => focusProject(null);
 new ResizeObserver(draw).observe(map);
 
 function updateLegend() {
@@ -549,7 +585,7 @@ function draw() {
     projects.get(doc.projectId).push(doc);
   }
   for (const group of projects.values()) {
-    $("#files").append(element("h2", "project-title truncate", group[0].project));
+    $("#files").append(projectHeading(group[0]));
     for (const doc of group) $("#files").append(fileRow(doc));
   }
   $(".tools").hidden = !docs.length;
@@ -590,6 +626,7 @@ function draw() {
     for (const id of doc.links) if (nodes.has(id)) connect(nodes.get(doc.id), nodes.get(id));
   }
   position();
+  markProject(projects.has(focusedProject) ? focusedProject : null);
   preserveView(previous);
   updateLegend();
 }

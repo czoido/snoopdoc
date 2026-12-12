@@ -82,6 +82,9 @@ p, blockquote, ul, ol, dl, table, pre, details { margin: 0 0 16px; }
 a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
 img { max-width: 100%; }
+.markdown-body:has(> .snoopdoc-pdf) { padding: 32px 0 0; }
+.snoopdoc-pdf { display: block; width: 100%; height: calc(100dvh - 32px); border: 0; }
+.snoopdoc-image { display: block; margin: 0 auto; max-height: calc(100dvh - 64px); object-fit: contain; }
 hr { height: .25em; margin: 24px 0; padding: 0; border: 0; background: var(--border); }
 
 ul, ol { padding-left: 2em; }
@@ -276,7 +279,7 @@ nav.snoopdoc-outline { display: none; }
 <svg class="sun" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1v1.8M8 13.2V15M1 8h1.8M13.2 8H15M3.05 3.05l1.27 1.27M11.68 11.68l1.27 1.27M3.05 12.95l1.27-1.27M11.68 4.32l1.27-1.27"/></svg>
 <svg class="moon" viewBox="0 0 16 16" aria-hidden="true"><path d="M14 8.53A6 6 0 1 1 7.47 2 4.67 4.67 0 0 0 14 8.53z"/></svg>
 </button>
-<article class="markdown-body">
+<article class="markdown-body" data-version="$version" data-pending="0">
 $nav
 $body
 </article>
@@ -365,6 +368,8 @@ if (/\.(md|markdown)$$/i.test(document.querySelector(".snoopdoc-path").dataset.p
     oldStart = Math.max(oldStart, oldEnd + 1);
   }
   const save = () => {
+    article.dataset.pending = unseen.size;
+    if (!unseen.size) document.dispatchEvent(new Event("snoopdoc-read"));
     try {
       sessionStorage.setItem(key, JSON.stringify(baseline.flat()));
     } catch {}  // The current page still works without storage.
@@ -384,6 +389,12 @@ if (/\.(md|markdown)$$/i.test(document.querySelector(".snoopdoc-path").dataset.p
       button.textContent = arrow + " " + unseen.size + (unseen.size === 1 ? " change" : " changes");
     }
   };
+  // Jump only on a deliberate visit from the map. Further edits should preserve the reading position.
+  if (new URLSearchParams(location.search).has("review")) {
+    history.replaceState(null, "", location.pathname + location.hash);
+    const first = unseen.keys().next().value;
+    if (first) requestAnimationFrame(() => first.scrollIntoView({ block: "center" }));
+  }
   button.addEventListener("click", () => unseen.keys().next().value?.scrollIntoView({ behavior: "smooth", block: "center" }));
   document.body.append(button);
 

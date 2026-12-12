@@ -2,26 +2,57 @@
 
 import html
 import os
+import sqlite3
 import time
+from contextlib import closing
 from pathlib import Path
 from typing import Callable, List
 
-from .render import find_markdown
+from .render import MARKDOWN_SUFFIXES, find_markdown
 
-# Files the Claude Code hook saw an agent write, newest last
+# Older versions kept only the paths, newest last. Keep reading them for --recent.
 LOG = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "snoopdoc" / "written.txt"
 LOG_KEEP = 500
 
 
+def _read(query: str, params: tuple = ()) -> list:
+    database = LOG.with_name("activity.sqlite3")
+    if not database.is_file():
+        return []
+    try:
+        with closing(sqlite3.connect(database)) as db:
+            return db.execute(query, params).fetchall()
+    except sqlite3.Error:
+        # A first hook may still be creating the tables as the live view polls.
+        return []
+
+
 def logged() -> List[Path]:
-    return [Path(line) for line in LOG.read_text(encoding="utf-8").splitlines()] if LOG.exists() else []
+    legacy = LOG.read_text(encoding="utf-8").splitlines() if LOG.exists() else []
+    current = [row[0] for row in _read("SELECT path FROM files ORDER BY rowid")]
+    paths = [path for path in legacy if path not in current] + current
+    return [Path(path) for path in paths if path.lower().endswith(MARKDOWN_SUFFIXES)][-LOG_KEEP:]
 
 
-def remember(path: Path) -> None:
-    """Note that an agent wrote ``path``, so --recent finds it wherever it is."""
+def activity(since: float) -> list[tuple[Path, float, str, str]]:
+    """Hook edits since a Unix timestamp, newest first. File mtimes alone cannot identify an agent."""
+    rows = _read("SELECT path, edited, agent, session FROM edits WHERE edited >= ? ORDER BY edited DESC, rowid DESC",
+                 (since,))
+    return [(Path(path), edited, agent, session) for path, edited, agent, session in rows]
+
+
+def remember(path: Path, agent: str = "Claude Code", session: str = "") -> None:
+    """Keep live edits and the last distinct Markdown paths for --recent, even across concurrent hooks."""
     LOG.parent.mkdir(parents=True, exist_ok=True)
-    lines = [line for line in map(str, logged()) if line != str(path)][-(LOG_KEEP - 1):] + [str(path)]
-    LOG.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    with closing(sqlite3.connect(LOG.with_name("activity.sqlite3"))) as db, db:
+        db.execute("CREATE TABLE IF NOT EXISTS files (path TEXT UNIQUE)")
+        db.execute("CREATE TABLE IF NOT EXISTS edits (path TEXT, edited REAL, agent TEXT, session TEXT)")
+        if path.suffix.lower() in MARKDOWN_SUFFIXES:
+            db.execute("INSERT OR REPLACE INTO files VALUES (?)", (str(path),))
+            db.execute("DELETE FROM files WHERE rowid IN "
+                       "(SELECT rowid FROM files ORDER BY rowid DESC LIMIT -1 OFFSET ?)", (LOG_KEEP,))
+        db.execute("INSERT INTO edits VALUES (?, ?, ?, ?)", (str(path), time.time(), agent, session))
+        db.execute("DELETE FROM edits WHERE rowid <= (SELECT max(rowid) FROM edits) - ?", (LOG_KEEP,))
 
 
 def recent_files(root: Path, hours: float) -> List[Path]:

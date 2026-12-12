@@ -6,9 +6,11 @@ import os
 import re
 import subprocess
 import textwrap
+from html.parser import HTMLParser
 from pathlib import Path
 from string import Template
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Callable, Dict, Iterator, List, Optional, Tuple
+from urllib.parse import unquote as url_unquote, urlsplit
 
 import cmarkgfm
 
@@ -22,7 +24,7 @@ OPTIONS = cmarkgfm.Options.CMARK_OPT_UNSAFE | cmarkgfm.Options.CMARK_OPT_FOOTNOT
 TEMPLATE = Template(Path(__file__).with_name("template.html").read_text(encoding="utf-8"))
 MARKDOWN_SUFFIXES = (".md", ".markdown")
 # Skipped when there is no git to ask about ignored files, on top of hidden folders
-SKIP_DIRS = {"node_modules", "__pycache__", "build", "dist", "site-packages"}
+SKIP_DIRS = {"node_modules", "__pycache__", "build", "dist", "site-packages", "venv"}
 HEADING = re.compile(r"<h([1-6])[^>]*>(.*?)</h\1>", re.DOTALL)
 # YAML front matter: a block at the very top between a --- line and a --- or ... line
 FRONT_MATTER = re.compile(r"\A﻿?---[ \t]*\r?\n(.*?)^(?:---|\.\.\.)[ \t]*\r?$\n?", re.DOTALL | re.MULTILINE)
@@ -97,6 +99,52 @@ def markdown_to_html(text: str) -> str:
     return table + ALERT.sub(alert_title, cmarkgfm.markdown_to_html_with_extensions(text, OPTIONS, EXTENSIONS))
 
 
+class _DocumentLinks(HTMLParser):
+    """Collect anchors and optionally image sources from rendered Markdown."""
+
+    def __init__(self, images: bool):
+        super().__init__()
+        self.images = images
+        self.hrefs = []
+        self.code_depth = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ("pre", "code"):
+            self.code_depth += 1
+        if not self.code_depth and (tag == "a" or (self.images and tag == "img")):
+            href = dict(attrs).get("href" if tag == "a" else "src")
+            if href:
+                self.hrefs.append(href)
+
+    def handle_endtag(self, tag):
+        if tag in ("pre", "code") and self.code_depth:
+            self.code_depth -= 1
+
+
+def markdown_links(source: Path, body: str, *, all_files: bool = False) -> List[Path]:
+    """Relative links in reading order. By default only include links to Markdown documents."""
+    parser = _DocumentLinks(images=all_files)
+    parser.feed(body)
+    parser.close()
+    source = source.resolve()
+    links = {}
+    for href in parser.hrefs:
+        try:
+            url = urlsplit(href.strip())
+            relative = url_unquote(url.path, errors="strict")
+            if url.scheme or url.netloc or not relative or relative.startswith(("/", "\\")):
+                continue
+            path = Path(relative)
+            if path.anchor or (not all_files and path.suffix.lower() not in MARKDOWN_SUFFIXES):
+                continue
+            target = (source.parent / path).resolve()
+        except (ValueError, OSError, RuntimeError):  # Malformed URL, invalid path or symlink loop
+            continue
+        if target != source:
+            links[target] = None
+    return list(links)
+
+
 def task_positions(text: str) -> List[Tuple[int, int]]:
     """Line and column, from 1, of the marker of each task list item in ``text``, in the order of their checkboxes."""
     # Front matter gives way to as many blank lines, so the lines after it keep their numbers
@@ -111,7 +159,7 @@ def digest(path: Path) -> str:
 
 
 def page(title: str, body: str, nav: str = "", live: str = "", source: str = "", theme: str = "auto",
-         nonce: str = "", committed: str = "") -> str:
+         nonce: str = "", committed: str = "", version: str = "") -> str:
     """An HTML page around a rendered ``body``, whose scripts carry ``nonce``.
 
     ``source`` is the Markdown file or the folder the page shows, for its copy path button.
@@ -126,6 +174,7 @@ def page(title: str, body: str, nav: str = "", live: str = "", source: str = "",
         live=live,
         source=html.escape(source),
         source_name=html.escape(Path(source).name),
+        version=html.escape(version),
         committed=f'<template id="snoopdoc-committed">\n{committed}</template>' if committed else "",
     )
 
@@ -160,21 +209,32 @@ def committed(source: Path) -> Optional[str]:
         return None
 
 
-def find_markdown(root: Path) -> List[Path]:
-    """Markdown files under ``root``, leaving out what .gitignore ignores when ``root`` is in a git repo."""
+def project_files(root: Path) -> Iterator[Path]:
+    """List project paths. Let Git apply ignore rules, including in repositories below a plain folder."""
     try:
         listed = subprocess.run(
             ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
             cwd=root, capture_output=True, text=True, check=True,
         ).stdout
-        candidates = [root / name for name in listed.split("\0") if name.lower().endswith(MARKDOWN_SUFFIXES)]
+        for name in listed.split("\0"):
+            if name:
+                yield root / name
     except (OSError, subprocess.CalledProcessError):
-        candidates = []
         for folder, subfolders, files in os.walk(root):
+            if folder != str(root) and (".git" in subfolders or ".git" in files):
+                subfolders.clear()
+                yield from project_files(Path(folder))
+                continue
             subfolders[:] = [d for d in subfolders if not d.startswith(".") and d not in SKIP_DIRS]
-            candidates += [Path(folder, f) for f in files if f.lower().endswith(MARKDOWN_SUFFIXES)]
+            for name in files:
+                yield Path(folder, name)
+
+
+def find_markdown(root: Path) -> List[Path]:
+    """Markdown files under ``root``, leaving out what .gitignore ignores when ``root`` is in a git repo."""
     # --cached also lists tracked files deleted from the work tree
-    return sorted(path.resolve() for path in candidates if path.is_file())
+    return sorted(path.resolve() for path in project_files(root)
+                  if path.suffix.lower() in MARKDOWN_SUFFIXES and path.is_file())
 
 
 def first_heading(body: str) -> str:

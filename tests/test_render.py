@@ -4,7 +4,7 @@ import os
 
 import pytest
 
-from snoopdoc.render import index_body, markdown_to_html, nav_bar, page
+from snoopdoc.render import index_body, markdown_links, markdown_to_html, nav_bar, page
 
 
 @pytest.mark.parametrize("markdown, expected", [
@@ -52,6 +52,37 @@ def test_alert(markdown):
 ])
 def test_not_alert(markdown):
     assert "snoopdoc-alert" not in markdown_to_html(markdown)
+
+
+def test_markdown_links_resolve_and_deduplicate_in_order(tmp_path):
+    source = tmp_path / "docs" / "plan.md"
+    body = markdown_to_html("""\
+[API][ref] [Local](notes.MARKDOWN?view=1#heading) [Same](../API%20guide.md)
+
+[ref]: <../API guide.md#start>
+
+<a href="a&amp;b.md">Raw HTML</a>
+""")
+    assert markdown_links(source, body) == [
+        tmp_path / "API guide.md", source.parent / "notes.MARKDOWN", source.parent / "a&b.md",
+    ]
+
+
+def test_markdown_links_skip_non_documents_and_examples(tmp_path):
+    body = markdown_to_html("""\
+[Self](./plan.md#intro) [Section](#anchor) [Absolute](/docs/api.md)
+[Web](https://example.org/doc.md) [Remote](//example.org/doc.md) [File](file:///doc.md)
+[UNC](%5C%5Cexample.org%5Cdoc.md) [Encoded absolute](%2Fdocs%2Fapi.md)
+![Image](picture.md) [Other](demo.py) `[Inline](example.md)`
+
+```
+[Example](example.md)
+```
+
+<pre><a href="code.md">Example</a></pre>
+<a href="http://[bad/doc.md">Bad URL</a> <a href="bad%00.md">Bad path</a>
+""")
+    assert markdown_links(tmp_path / "plan.md", body) == []
 
 
 def test_page_copies_escaped_path():
